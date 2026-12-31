@@ -12,6 +12,13 @@
     </section>
     <section class="chat-page" aria-labelledby="chat-heading" hidden>
       <div class="chat-page-content">
+        <div class="model-picker">
+          <label for="chat-model">Model</label>
+          <select id="chat-model" disabled aria-describedby="model-selection-help">
+            <option>Loading model…</option>
+          </select>
+          <span id="model-selection-help" class="sr-only">Models are provided by the server. Selection is available when multiple models are allowed.</span>
+        </div>
         <div class="chat-intro"><h1 id="chat-heading">How can I help you today<span class="heading-dot">?</span></h1></div>
         <div class="conversation" aria-label="Conversation" aria-live="polite" hidden></div>
         <div class="composer-area">

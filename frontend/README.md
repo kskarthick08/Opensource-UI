@@ -32,7 +32,9 @@ This opens the workspace for visual review. It does not authenticate with the ba
 
 Real sign-in, account recovery and chat require the backend. No backend credentials or API keys should be placed in frontend configuration.
 
-## Attachments
+## Models and attachments
+
+The model selector uses the server's configured model. When the server returns multiple allowed OpenAI models, users can select one for subsequent turns. Gemini and Vertex models remain server-configured.
 
 The composer offers image selection only when the authenticated backend model supports streaming image input. The document option opens the existing document-indexing form; it can populate the form from a `.txt` file, and sends the text only after **Index document** is selected. PDF, DOCX, and arbitrary file attachments are not currently supported.
 

@@ -104,9 +104,14 @@ html[data-theme="dark"] .welcome-page {
   gap: 24px;
 }
 .chat-intro, .composer-area { width: min(100%, 740px); flex-shrink: 0; margin: 0 auto; }
+.model-picker { display: flex; align-items: center; align-self: flex-start; gap: 8px; flex: 0 0 auto; max-width: 100%; color: var(--muted); font-size: 13px; }
+.model-picker select { max-width: min(280px, 60vw); padding: 8px 28px 8px 12px; border: 1px solid var(--border); border-radius: 18px; color: var(--heading); background: var(--surface); font: inherit; text-overflow: ellipsis; }
+.model-picker select:focus-visible { outline: 3px solid #62c7ee; outline-offset: 3px; }
+.model-picker select:disabled { opacity: .75; }
 .chat-intro { text-align: center; }
 .chat-intro h1 { margin: 0; color: var(--heading); font-size: clamp(28px, 3.4vw, 40px); font-weight: 600; letter-spacing: -.03em; line-height: 1.2; }
 .chat-page--started .chat-page-content { justify-content: flex-start; gap: 0; }
+.chat-page--started .model-picker { margin-bottom: 8px; }
 .chat-page--started .composer-area { margin-top: auto; }
 .chat-page--started .chat-intro { display: none; }
 .chat-composer {
@@ -246,6 +251,7 @@ html[data-theme="dark"] .message--user p { background: #28465f; }
   .welcome-page--chat { padding: 12px 12px max(4px, env(safe-area-inset-bottom)); }
   .chat-composer { padding: 8px; }
   .message p { max-width: 100%; }
+  .model-picker select { max-width: min(220px, 48vw); }
 }
 @media (prefers-reduced-motion: reduce) {
   .welcome-stage, .chat-composer, .chat-composer button, .chat-intro { transition: none; }

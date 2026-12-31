@@ -47,7 +47,7 @@
 .preferences-flyout { position: fixed; z-index: 10; width: min(260px, calc(100vw - 24px)); }
 .preferences-heading { margin: 8px 12px 12px; color: var(--muted); font-size: 14px; }
 .preferences-chevron { margin-left: auto; font-size: 24px; line-height: 1; }
-.theme-options { position: absolute; left: calc(100% + 8px); bottom: 0; width: min(260px, calc(100vw - 24px)); min-width: 0; margin: 0; }
+.theme-options { position: absolute; left: calc(100% + 8px); bottom: 0; width: min(180px, calc(100vw - 24px)); min-width: 0; margin: 0; }
 .preferences-flyout--stacked .theme-options { left: 0; bottom: calc(100% + 8px); }
 .theme-options label { position: relative; display: flex; min-height: 48px; align-items: center; padding: 12px 14px; border-radius: 8px; cursor: pointer; }
 .theme-options label:has(input:focus-visible) { outline: 3px solid #50b7e9; outline-offset: -3px; }

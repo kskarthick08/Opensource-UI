@@ -25,7 +25,14 @@ export function renderLogin(root: HTMLElement, onAuthenticated: (user: User) => 
   }
   const form = get<HTMLFormElement>('.login-form')
   const formError = get<HTMLElement>('.form-error')
-  const toggle = get<HTMLButtonElement>('.visibility-toggle')
+  const visibilityButtons = root.querySelectorAll<HTMLButtonElement>('[data-visibility]')
+  function setVisibility(button: HTMLButtonElement, field: 'password' | 'confirm', visible: boolean): void {
+    inputs[field].type = visible ? 'text' : 'password'
+    button.setAttribute('aria-pressed', String(visible))
+    button.setAttribute('aria-label', `${visible ? 'Hide' : 'Show'} ${field === 'confirm' ? 'confirm password' : 'password'}`)
+    button.querySelector<SVGElement>('[data-eye-visible]')?.toggleAttribute('hidden', !visible)
+    button.querySelector<SVGElement>('[data-eye-hidden]')?.toggleAttribute('hidden', visible)
+  }
   let mode: Mode = 'login'
   let busy = false
 
@@ -48,12 +55,11 @@ export function renderLogin(root: HTMLElement, onAuthenticated: (user: User) => 
     clearErrors()
     inputs.password.value = ''
     inputs.confirm.value = ''
-    inputs.password.type = 'password'
-    inputs.confirm.type = 'password'
-    toggle.setAttribute('aria-pressed', 'false')
-    toggle.setAttribute('aria-label', 'Show password')
-    get<SVGElement>('[data-eye-visible]').setAttribute('hidden', '')
-    get<SVGElement>('[data-eye-hidden]').removeAttribute('hidden')
+    visibilityButtons.forEach((button) => {
+      const field = button.dataset.visibility
+      if (field === 'password' || field === 'confirm') setVisibility(button, field, false)
+    })
+    inputs.password.autocomplete = next === 'register' ? 'new-password' : 'current-password'
     get<HTMLElement>('[data-field="name"]').hidden = next !== 'register'
     get<HTMLElement>('[data-field="password"]').hidden = next === 'forgot'
     get<HTMLElement>('[data-field="confirm"]').hidden = next !== 'register'
@@ -70,14 +76,13 @@ export function renderLogin(root: HTMLElement, onAuthenticated: (user: User) => 
     button.addEventListener('click', () => changeMode(button.dataset.mode as Mode))
   })
 
-  toggle.addEventListener('click', () => {
-    const visible = inputs.password.type === 'password'
-    inputs.password.type = visible ? 'text' : 'password'
-    inputs.confirm.type = visible ? 'text' : 'password'
-    toggle.setAttribute('aria-pressed', String(visible))
-    toggle.setAttribute('aria-label', visible ? 'Hide password' : 'Show password')
-    get<SVGElement>('[data-eye-visible]').toggleAttribute('hidden', !visible)
-    get<SVGElement>('[data-eye-hidden]').toggleAttribute('hidden', visible)
+  visibilityButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      const field = button.dataset.visibility
+      if (field === 'password' || field === 'confirm') {
+        setVisibility(button, field, inputs[field].type === 'password')
+      }
+    })
   })
 
   form.addEventListener('submit', async (event) => {

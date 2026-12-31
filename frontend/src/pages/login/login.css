@@ -34,6 +34,11 @@
 .login-layout .input-wrap:focus-within { border-color:#008dcc; box-shadow:0 0 0 3px rgba(0,141,204,.12); }
 .login-layout .input-wrap > svg,.visibility-toggle svg,.submit-button svg { width:20px; height:20px; flex:0 0 auto; }.login-layout .input-wrap > svg { color:#92a2b4; }
 .login-layout input { width:100%; min-width:0; height:52px; padding:0 12px; border:0; outline:0; color:#203a53; background:transparent; font-size:14px; }.login-layout input::placeholder { color:#a2afbd; }
+.login-layout input:-webkit-autofill,
+.login-layout input:-webkit-autofill:hover,
+.login-layout input:-webkit-autofill:focus { -webkit-text-fill-color:#203a53; -webkit-box-shadow:0 0 0 1000px #fff inset; caret-color:#203a53; }
+.login-layout input:autofill { box-shadow:0 0 0 1000px #fff inset; }
+.forgot-action { margin-top:14px; text-align:right; }
 .field-heading { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
 .login-layout .text-button { padding:0; border:0; border-radius:3px; color:#0068ad; background:transparent; font-size:13px; font-weight:650; }.login-layout .text-button:hover { text-decoration:underline; }
 .visibility-toggle { display:grid; width:38px; height:38px; flex:0 0 auto; place-items:center; padding:0; border:0; border-radius:5px; color:#8191a3; background:transparent; }.visibility-toggle:hover { background:#eef7fb; }
@@ -44,3 +49,5 @@
 .login-footer { display:flex; justify-content:space-between; gap:20px; color:#8795a6; font-size:11px; }.login-footer > span:last-child span { color:#00a3df; }
 @media(max-width:850px) { .brand-panel,.login-panel { padding-left:32px; padding-right:32px; }.brand-panel h1 { font-size:clamp(40px,6vw,54px); } }
 @media(max-width:650px) { .login-layout { display:flex; flex-direction:column; }.brand-panel { min-height:0; padding:22px 24px 29px; }.brand-panel__content { margin-top:32px; }.brand-panel h1 { margin:16px 0 10px; font-size:38px; }.brand-panel__content > p { max-width:290px; font-size:13px; }.brand-panel__bottom { display:none; }.orbital-art { right:-12%; bottom:-32%; width:75vw; max-width:340px; opacity:.65; }.login-panel { flex:1; padding:26px 24px 24px; }.login-logo { width:145px; }.login-content { padding:44px 0 45px; }.login-intro h2 { font-size:38px; } }
+@media(max-width:380px) { .brand-panel, .login-panel { padding-left:16px; padding-right:16px; } .brand-panel h1, .login-intro h2 { font-size:32px; } .login-footer { flex-wrap:wrap; } }
+@media(max-height:700px) and (min-width:651px) { .brand-panel { min-height:0; } .brand-panel__content { margin-top:clamp(32px,8vh,80px); } .login-content { padding:24px 0; } }

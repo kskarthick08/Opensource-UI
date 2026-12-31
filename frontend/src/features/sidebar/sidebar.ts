@@ -97,7 +97,8 @@ export function mountSidebar(host: HTMLElement, options: SidebarOptions): Sideba
     const left = Math.max(12, Math.min(bounds.right + 8, window.innerWidth - width - 12))
     preferences.style.left = `${left}px`
     preferences.style.bottom = `${Math.max(12, window.innerHeight - bounds.bottom)}px`
-    preferences.classList.toggle('preferences-flyout--stacked', left + 544 > window.innerWidth)
+    const themeWidth = Math.min(180, window.innerWidth - 24)
+    preferences.classList.toggle('preferences-flyout--stacked', left + width + 8 + themeWidth + 12 > window.innerWidth)
   }
   function openPreferences(focus: boolean): void {
     window.clearTimeout(closeTimer)

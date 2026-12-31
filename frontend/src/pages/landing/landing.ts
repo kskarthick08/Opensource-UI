@@ -33,6 +33,7 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
   const input = get<HTMLTextAreaElement>('#chat-message')
   const send = composer.querySelector<HTMLButtonElement>('button[type="submit"]')!
   const status = get<HTMLElement>('[data-model-status]')
+  const modelPicker = get<HTMLSelectElement>('#chat-model')
   const error = get<HTMLElement>('.chat-error')
   const reload = get<HTMLButtonElement>('[data-action="reload"]')
   const imageInput = get<HTMLInputElement>('[data-image]')
@@ -121,6 +122,7 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
     const canSend = user ? Boolean(model?.available && model.model) : DEMO_LOGIN.enabled
     send.disabled = busy || uncertain || !canSend || !input.value.trim() || Boolean(image && (input.value.trim().length > UI.maxImagePromptLength || !model?.streaming || !model.accepts_image_input))
     input.disabled = busy
+    modelPicker.disabled = busy || uncertain || !model?.available || model.provider !== 'OpenAI' || (model.allowed_models?.length ?? 0) < 2
     imageInput.disabled = busy || !user || !model?.streaming || !model.accepts_image_input
     attachImage.disabled = imageInput.disabled
     openDocuments.disabled = busy || !user
@@ -464,15 +466,31 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
     }
   }
 
+  modelPicker.addEventListener('change', () => {
+    if (!model || busy || uncertain || model.provider !== 'OpenAI' || !model.allowed_models?.includes(modelPicker.value)) return
+    model = { ...model, model: modelPicker.value, fallback_model: null }
+    status.textContent = `Current selection: ${model.provider} / ${model.model}.`
+  }, { signal })
   status.textContent = user ? TEXT.modelLoading : TEXT.signInRequired
+  if (!user) modelPicker.replaceChildren(new Option('Sign in to use chat', ''))
   updateControls()
   if (user) {
     void chat.model().then((result) => {
       if (disposed) return
       model = result
+      const choices = result.provider === 'OpenAI' && result.allowed_models?.length
+        ? result.allowed_models
+        : result.model ? [result.model] : []
+      modelPicker.replaceChildren(...choices.map((name) => new Option(name, name, false, name === result.model)))
+      if (!choices.length) modelPicker.add(new Option('No model available', ''))
       status.textContent = result.available ? `Current selection: ${result.provider} / ${result.model ?? 'model unspecified'}.` : TEXT.noModel
       updateControls()
-    }).catch(() => { if (!disposed) status.textContent = TEXT.modelUnavailable })
+    }).catch(() => {
+      if (!disposed) {
+        status.textContent = TEXT.modelUnavailable
+        modelPicker.replaceChildren(new Option('Model unavailable', ''))
+      }
+    })
     void chat.list().then((result) => {
       if (disposed) return
       threads = result.threads
