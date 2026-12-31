@@ -1,0 +1,53 @@
+<button class="sidebar-backdrop" type="button" aria-label="Close sidebar" hidden></button>
+<aside class="workspace-sidebar" aria-label="Workspace navigation">
+  <div class="sidebar-header">
+    <div class="sidebar-brand">
+      <img class="sidebar-logo" alt="NTT DATA">
+      <button class="sidebar-expand" type="button" aria-label="Expand sidebar" aria-expanded="false" title="Expand sidebar"><img class="sidebar-compact-logo" alt=""></button>
+    </div>
+    <button class="sidebar-toggle" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16m7-11-3 3 3 3"></path></svg>
+    </button>
+  </div>
+  <div class="sidebar-chats">
+    <button class="new-chat" type="button" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6"></path><path d="m10 14 1-.2 8-8a1.4 1.4 0 0 0-2-2l-8 8L8.8 14z"></path></svg><span class="sidebar-text">New chat</span></button>
+    <nav class="chat-history-list sidebar-text" aria-label="Chat history"><p>Chat history</p><button type="button" class="thread" data-action="rename" hidden>Rename current chat</button><div data-threads></div></nav>
+  </div>
+  <div class="sidebar-profile">
+    <div class="profile-menu" id="profile-menu" hidden>
+      <button type="button" data-action="settings" aria-expanded="false" aria-controls="preferences-flyout">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="2.75"></circle><path d="M8.65 2h2.7l.58 1.71c.39.12.77.28 1.13.47l1.62-.8 1.91 1.91-.8 1.62c.19.36.35.74.47 1.13L18 8.65v2.7l-1.74.58c-.12.39-.28.77-.47 1.13l.8 1.62-1.91 1.91-1.62-.8c-.36.19-.74.35-1.13.47L11.35 18h-2.7l-.58-1.74a6.6 6.6 0 0 1-1.13-.47l-1.62.8-1.91-1.91.8-1.62a6.6 6.6 0 0 1-.47-1.13L2 11.35v-2.7l1.74-.58c.12-.39.28-.77.47-1.13l-.8-1.62 1.91-1.91 1.62.8c.36-.19.74-.35 1.13-.47z"></path></svg><span>Settings</span>
+      </button>
+      <div class="menu-divider"></div>
+      <button type="button" data-action="logout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5"></path><path d="M8 12h12m-4-4 4 4-4 4"></path></svg><span>Log out</span></button>
+    </div>
+    <button class="profile-button" type="button" aria-expanded="false" aria-controls="profile-menu"><span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20a7 7 0 0 1 14 0" stroke-linecap="round"></path></svg></span><span class="sidebar-text" data-sidebar-name></span></button>
+  </div>
+</aside>
+<div class="preferences-flyout" id="preferences-flyout" hidden>
+  <p class="preferences-heading">Account</p>
+  <button class="preferences-option" type="button" data-action="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg><span>Profile</span></button>
+  <p class="preferences-heading">Preferences</p>
+  <button class="preferences-option" type="button" data-action="theme" aria-expanded="false" aria-controls="theme-options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42m0-14.14-1.42 1.42M6.35 17.65l-1.42 1.42"></path></svg><span>Theme</span><span class="preferences-chevron" aria-hidden="true">›</span></button>
+  <button class="preferences-option" type="button" data-action="shortcuts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"></path></svg><span>Keyboard shortcuts</span></button>
+  <fieldset class="theme-options" id="theme-options" aria-label="Theme" hidden>
+    <label><input type="radio" name="theme" value="system"><span>System</span></label>
+    <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+    <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+  </fieldset>
+</div>
+<dialog class="workspace-dialog profile-dialog" aria-labelledby="profile-title">
+  <h2 id="profile-title">Profile</h2><dl><dt>Name</dt><dd data-sidebar-name></dd><dt>Email</dt><dd data-sidebar-email></dd></dl><button type="button" data-close>Close</button>
+</dialog>
+<dialog class="workspace-dialog shortcuts-dialog" aria-labelledby="shortcuts-title">
+  <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+  <h3>General</h3>
+  <p>New chat <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd></p>
+  <p>Search chats <small>(unavailable)</small> <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd></p>
+  <p>Open or close sidebar <kbd>Ctrl</kbd> + <kbd>\</kbd></p>
+  <p>Go to prompt box <kbd>Shift</kbd> + <kbd>Esc</kbd></p>
+  <p>Show keyboard shortcuts <kbd>Ctrl</kbd> + <kbd>/</kbd></p>
+  <h3>Prompt box</h3>
+  <p>Send message <kbd>Enter</kbd></p><p>Add a new line <kbd>Shift</kbd> + <kbd>Enter</kbd></p>
+  <button type="button" data-close>Close</button>
+</dialog>

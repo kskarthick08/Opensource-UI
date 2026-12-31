@@ -1,0 +1,23 @@
+# Local assistant and graph data
+memory-bank/
+.graphify/
+.graphifyignore
+.axet-plugin/
+
+# Dependencies and generated frontend output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local environment and logs
+.env
+.env.local
+.env.*.local
+*.log
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
