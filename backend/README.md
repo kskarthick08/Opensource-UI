@@ -42,7 +42,7 @@ The host and full Docker modes have **different databases**; data and accounts a
 
 Both configurations explicitly skip MFA, use HTTP, and are for local development only. They are **not production deployment configurations**.
 
-Starting the backend automatically applies the draft `migrations/001_initial.sql` and `002_llm_providers.sql` and may create development accounts. Review the schema and back up data before starting it against an existing database. There is no migration version tracking or automatic rollback.
+Starting the backend applies migrations `001` through `003` and may create development accounts. Migrations run transactionally under an advisory lock and are recorded with checksums; changing an applied migration causes startup to fail. For legacy databases without a migration ledger, the first two idempotent scripts run again before being recorded. This does not verify that an existing schema matches the expected schema: back up the database and review schema compatibility before upgrading. There is no automatic rollback.
 
 ## Authentication design
 
@@ -77,5 +77,5 @@ For an approved host Python environment, provide ADC to the backend process and 
 - Define MFA recovery, backup codes, account lifecycle, verified ownership during enrollment, audit logging, rate-limit cleanup, and key rotation. The audit table is not yet populated. Refresh-token reuse detection is not implemented.
 - The backend's IP rate limit sees the reverse proxy as its peer in the supplied stack; this is a shared limit, not reliable per-client identification. Design a trusted-proxy boundary for the production topology.
 - Verification and reset mail delivery is synchronous and has no durable queue or retry mechanism. A verification resend endpoint exists.
-- Persistent chat history, streaming and attachments are not implemented. The LLM adapters require configured provider credentials and have not been validated with live provider accounts.
+- The thread API persists thread metadata and user-authored messages, but it is not yet connected to the chat UI or model generation; assistant-message persistence, streaming and attachments are not implemented. Run and event tables are reserved for future execution and are not yet used. Threads and their stored records persist until the owner deletes the thread or the owning account is deleted; no automatic retention policy is configured. Provider integrations require configured credentials.
 - Windows Device Guard blocked the local Python executable, so host-mode startup remains unverified. The provider settings and HTTP authorization tests passed against isolated PostgreSQL in Docker; use an approved runtime to validate host mode.

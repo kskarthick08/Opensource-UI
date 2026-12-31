@@ -1,3 +1,4 @@
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -18,13 +19,38 @@ pool = ConnectionPool(
 )
 
 
+def apply_migrations(conn, migrations: Path) -> None:
+    """Apply ordered migrations atomically within the caller's transaction."""
+    conn.execute("SELECT pg_advisory_xact_lock(412689173)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            name TEXT PRIMARY KEY,
+            checksum TEXT NOT NULL,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    for name in ("001_initial.sql", "002_llm_providers.sql", "003_chat_threads.sql"):
+        content = (migrations / name).read_bytes()
+        checksum = sha256(content.replace(b"\r\n", b"\n")).hexdigest()
+        existing = conn.execute(
+            "SELECT checksum FROM schema_migrations WHERE name = %s", (name,)
+        ).fetchone()
+        if existing:
+            if existing["checksum"] != checksum:
+                raise RuntimeError(f"Applied migration has changed: {name}")
+            continue
+        conn.execute(content.decode("utf-8"))
+        conn.execute(
+            "INSERT INTO schema_migrations (name, checksum) VALUES (%s, %s)",
+            (name, checksum),
+        )
+
+
 def initialize() -> None:
     pool.open(wait=True)
     migrations = Path(__file__).resolve().parents[2] / "migrations"
     with pool.connection() as conn:
-        conn.execute("SELECT pg_advisory_xact_lock(412689173)")
-        for name in ("001_initial.sql", "002_llm_providers.sql"):
-            conn.execute((migrations / name).read_text(encoding="utf-8"))
+        apply_migrations(conn, migrations)
         if settings.bootstrap_dev_users:
             accounts = (
                 (settings.dev_user_email, settings.dev_user_password.get_secret_value(), "Development User", "user"),

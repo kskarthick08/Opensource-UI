@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.routes.auth import router as auth_router
 from app.api.routes.llm import router as llm_router
+from app.api.routes.threads import router as threads_router
 from app.core.config import get_settings
 from app.db.session import initialize, pool
 
@@ -32,11 +33,12 @@ app = FastAPI(
 )
 app.include_router(auth_router)
 app.include_router(llm_router)
+app.include_router(threads_router)
 
 
 @app.middleware("http")
 async def protect_requests(request: Request, call_next):
-    protected = request.url.path.startswith(("/api/auth", "/api/llm"))
+    protected = request.url.path.startswith(("/api/auth", "/api/llm", "/api/chat"))
     if protected and request.method not in {"GET", "HEAD", "OPTIONS"}:
         if request.headers.get("origin") != settings.public_origin:
             return JSONResponse(
