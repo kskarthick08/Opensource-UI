@@ -1,5 +1,6 @@
 """Opt-in integration test against an isolated, disposable PostgreSQL database."""
 
+import asyncio
 import os
 import unittest
 from uuid import uuid4
@@ -149,6 +150,78 @@ class ProviderDatabaseTests(unittest.TestCase):
                 ["started", "token", "expired"],
             )
             self.assertFalse(stream_store.append_chunk(thread_id, third.run_id, user["id"], "late"))
+
+    def test_stream_executor_persists_output_and_fences_cancellation(self):
+        from app.api.routes import runs, threads
+        from app.services import stream_executor
+
+        user = {**self.user_a, "session_id": None}
+        with patch.object(threads, "enforce_rate_limit"), patch.object(runs, "enforce_rate_limit"):
+            thread_id = threads.create_thread(threads.CreateThread(), user)["id"]
+            first = runs.TurnRequest(
+                run_id=uuid4(), message_id=uuid4(), revision=0,
+                provider="vertex_dev", model="example", content="Hello",
+            )
+            _, history = runs.prepare_turn(thread_id, first, user)
+
+            async def provider(_messages):
+                yield "Hello"
+                yield " world"
+
+            asyncio.run(stream_executor.execute_stream(
+                thread_id, first.run_id, user["id"],
+                [message.model_dump() for message in history], provider,
+            ))
+            result = runs.get_run(thread_id, first.run_id, user)
+            self.assertEqual(result["run"]["status"], "completed")
+            self.assertEqual(
+                [event["event_type"] for event in result["events"]],
+                ["started", "token", "token", "completed"],
+            )
+            messages = threads.list_messages(thread_id, after=-1, limit=100, user=user)
+            self.assertEqual(messages["messages"][-1]["content"], "Hello world")
+
+            second = runs.TurnRequest(
+                run_id=uuid4(), message_id=uuid4(), revision=2,
+                provider="vertex_dev", model="example", content="Cancel",
+            )
+            _, history = runs.prepare_turn(thread_id, second, user)
+            closed = []
+
+            async def exercise_cancelled_stream():
+                first_saved = asyncio.Event()
+                loop = asyncio.get_running_loop()
+                original_append = stream_executor.stream_store.append_chunk
+
+                def save_and_signal(*args):
+                    saved = original_append(*args)
+                    if saved:
+                        loop.call_soon_threadsafe(first_saved.set)
+                    return saved
+
+                async def cancelled_provider(_messages):
+                    try:
+                        yield "partial"
+                        await asyncio.wait_for(first_saved.wait(), timeout=2)
+                        await asyncio.to_thread(runs.cancel_run, thread_id, second.run_id, user)
+                        yield "late"
+                    finally:
+                        closed.append(True)
+
+                with patch.object(stream_executor.stream_store, "append_chunk", side_effect=save_and_signal):
+                    await stream_executor.execute_stream(
+                        thread_id, second.run_id, user["id"],
+                        [message.model_dump() for message in history], cancelled_provider,
+                    )
+
+            asyncio.run(exercise_cancelled_stream())
+            result = runs.get_run(thread_id, second.run_id, user)
+            self.assertEqual(result["run"]["status"], "cancelled")
+            self.assertEqual(
+                [event["event_type"] for event in result["events"]],
+                ["started", "token", "cancelled"],
+            )
+            self.assertEqual(closed, [True])
 
     def test_cancelled_run_rejects_late_provider_response(self):
         from app.api.routes import runs, threads
