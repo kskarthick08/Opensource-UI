@@ -1,0 +1,12 @@
+# Optional development-only Vertex AI ADC access. Set GOOGLE_ADC_FILE to an
+# existing, authorized host ADC file before enabling this override.
+services:
+  backend:
+    environment:
+      VERTEX_DEV_ENABLED: "true"
+      GOOGLE_APPLICATION_CREDENTIALS: /run/vertex-adc/application_default_credentials.json
+    volumes:
+      - type: bind
+        source: ${GOOGLE_ADC_FILE:?Set GOOGLE_ADC_FILE to your existing ADC file}
+        target: /run/vertex-adc/application_default_credentials.json
+        read_only: true

@@ -164,7 +164,8 @@ export const auth = {
 }
 
 export type Provider = 'openai' | 'anthropic' | 'gemini'
-export interface ProviderConfig { provider: Provider; models: string[]; configured: boolean }
+export type GenerationProvider = Provider | 'vertex_dev'
+export interface ProviderConfig { provider: GenerationProvider; models: string[]; configured: boolean }
 export interface LlmMessage { role: 'user' | 'assistant'; content: string }
 
 export const llm = {
@@ -174,7 +175,7 @@ export const llm = {
       method: 'PUT', body: json({ models, ...(apiKey ? { api_key: apiKey } : {}) }),
     }),
   remove: (provider: Provider) => request<void>(API_PATHS.llm.provider(provider), { method: 'DELETE' }),
-  generate: (provider: Provider, model: string, messages: LlmMessage[]) =>
+  generate: (provider: GenerationProvider, model: string, messages: LlmMessage[]) =>
     request<{ text: string }>(API_PATHS.llm.generate, {
       method: 'POST', body: json({ provider, model, messages }),
     }),

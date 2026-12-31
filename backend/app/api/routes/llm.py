@@ -8,11 +8,24 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from app.api.dependencies import enforce_rate_limit, require_user
+from app.core.config import get_settings
 from app.db.session import pool
-from app.services.llm import ProviderError, decrypt_key, encrypt_key, generate
+from app.services.llm import VERTEX_MODEL, ProviderError, decrypt_key, encrypt_key, generate, generate_vertex
 
 router = APIRouter(prefix="/api/llm", tags=["llm"])
 Provider = Literal["openai", "anthropic", "gemini"]
+GenerationProvider = Literal["openai", "anthropic", "gemini", "vertex_dev"]
+
+
+def vertex_allowed(user: dict) -> bool:
+    settings = get_settings()
+    return (
+        settings.environment == "development"
+        and settings.bootstrap_dev_users
+        and settings.vertex_dev_enabled
+        and user.get("role") == "user"
+        and user.get("email", "").strip().lower() == settings.dev_user_email.strip().lower()
+    )
 
 
 class ProviderSettings(BaseModel):
@@ -45,7 +58,7 @@ class Message(BaseModel):
 
 
 class GenerationRequest(BaseModel):
-    provider: Provider
+    provider: GenerationProvider
     model: str = Field(min_length=1, max_length=128)
     messages: list[Message] = Field(min_length=1, max_length=30)
 
@@ -57,7 +70,10 @@ def list_providers(user: dict = Depends(require_user)):
             "SELECT provider, models FROM llm_provider_settings WHERE user_id = %s ORDER BY provider",
             (user["id"],),
         ).fetchall()
-    return {"providers": [{"provider": row["provider"], "models": row["models"], "configured": True} for row in rows]}
+    providers = [{"provider": row["provider"], "models": row["models"], "configured": True} for row in rows]
+    if vertex_allowed(user):
+        providers.append({"provider": "vertex_dev", "models": [VERTEX_MODEL], "configured": True})
+    return {"providers": providers}
 
 
 @router.put("/providers/{provider}")
@@ -99,6 +115,13 @@ def generate_response(body: GenerationRequest, request: Request, user: dict = De
             any(a.role == b.role for a, b in zip(body.messages, body.messages[1:])) or
             sum(len(message.content) for message in body.messages) > 60000):
         raise HTTPException(422, "Invalid conversation.")
+    if body.provider == "vertex_dev":
+        if not vertex_allowed(user) or body.model != VERTEX_MODEL:
+            raise HTTPException(403, "Vertex development access is not available.")
+        try:
+            return {"text": generate_vertex([message.model_dump() for message in body.messages])}
+        except ProviderError:
+            raise HTTPException(502, "Vertex request failed. Check ADC, project permissions, and model availability.") from None
     with pool.connection() as conn:
         row = conn.execute(
             "SELECT encrypted_api_key, models FROM llm_provider_settings WHERE user_id = %s AND provider = %s",

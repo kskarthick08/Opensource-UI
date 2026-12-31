@@ -13,6 +13,7 @@ dependencies = [
   "cryptography>=44,<47",
   "pydantic-settings>=2.7,<3",
   "email-validator>=2.2,<3",
+  "google-genai>=3.12.0,<4",
 ]
 
 [tool.uv]

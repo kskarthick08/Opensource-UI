@@ -56,6 +56,21 @@ Each authenticated user can configure OpenAI, Claude (Anthropic), or Gemini in *
 
 Generation sends the current text conversation to the selected provider over HTTPS. Model access, provider charges and data handling depend on the provider account. No real-provider interoperability test has been performed. Chat history is held only in the browser session; it is not persisted.
 
+### Vertex AI for the development user
+
+The optional Vertex adapter uses Google Application Default Credentials (ADC), project `nttdataips`, location `global`, and the requested model ID `gemini-3.5-flash`. Availability of this model ID and access for your Google account have not been verified. The option is enabled only in development, only for the configured `DEV_USER_EMAIL` account with role `user`, and only when `VERTEX_DEV_ENABLED=true` and development user bootstrapping is enabled. It does not use or replace other users' Gemini API keys.
+
+For Docker on Windows, first establish ADC through your organization's approved Google Cloud login process. The usual interactive command is `gcloud auth application-default login`; this can change your existing ADC file. Ensure the chosen identity is authorized to use Vertex AI in the project and that any required billing and API settings are configured. Do not share or commit the ADC file. Then, in PowerShell, explicitly opt in:
+
+```powershell
+$env:GOOGLE_ADC_FILE = Join-Path $env:APPDATA 'gcloud\application_default_credentials.json'
+docker compose --env-file .env -f docker-compose.yml -f docker-compose.vertex-dev.yml up --build -d --wait
+```
+
+The override mounts the ADC file read-only into the backend; the backend container must be able to read it. Use an account with minimal permissions, and keep this development stack private: the backend process can use the mounted identity and requests may incur charges. Recreate the backend without the override to remove the mount and disable Vertex. No interactive Google login occurs inside the application.
+
+For an approved host Python environment, provide ADC to the backend process and set `VERTEX_DEV_ENABLED=true`, `ENVIRONMENT=development`, and `BOOTSTRAP_DEV_USERS=true` alongside the normal application configuration. The provided `start-local.ps1` does not enable Vertex or configure ADC automatically.
+
 ## Known limitations before deployment
 
 - Obtain independent security review and exercise registration, enrollment, login, token refresh, logout, password changes, resets, session revocation, replay and concurrent requests.

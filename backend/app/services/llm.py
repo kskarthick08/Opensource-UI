@@ -44,6 +44,54 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+VERTEX_PROJECT = "nttdataips"
+VERTEX_LOCATION = "global"
+VERTEX_MODEL = "gemini-3.5-flash"
+
+
+def generate_vertex(messages: list[dict]) -> str:
+    """Generate with ADC for the explicitly enabled development account."""
+    import google.auth
+    from google import genai
+    from google.genai import types
+
+    client = None
+    try:
+        credentials, _ = google.auth.default(
+            scopes=["https://www.googleapis.com/auth/cloud-platform"]
+        )
+        client = genai.Client(
+            vertexai=True,
+            project=VERTEX_PROJECT,
+            location=VERTEX_LOCATION,
+            credentials=credentials,
+            http_options=types.HttpOptions(
+                timeout=60000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
+        response = client.models.generate_content(
+            model=VERTEX_MODEL,
+            contents=[
+                types.Content(
+                    role="model" if message["role"] == "assistant" else "user",
+                    parts=[types.Part(text=message["content"])],
+                )
+                for message in messages
+            ],
+            config=types.GenerateContentConfig(max_output_tokens=2048),
+        )
+        text = response.text
+        if not isinstance(text, str) or not text.strip():
+            raise ProviderError("Vertex returned no text")
+        return text
+    except Exception:
+        raise ProviderError("Vertex request failed") from None
+    finally:
+        if client is not None:
+            client.close()
+
+
 def generate(provider: str, model: str, api_key: str, messages: list[dict]) -> str:
     if provider == "openai":
         url = "https://api.openai.com/v1/chat/completions"

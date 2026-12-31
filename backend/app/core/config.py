@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     dev_skip_mfa: bool = False
     bootstrap_dev_users: bool = False
+    vertex_dev_enabled: bool = False
     dev_user_email: str = "user@localhost.test"
     dev_user_password: SecretStr = SecretStr("")
     dev_admin_email: str = "admin@localhost.test"
@@ -48,10 +49,12 @@ class Settings(BaseSettings):
         if self.environment == "production":
             if origin.scheme != "https" or not self.cookie_secure:
                 raise ValueError("Production requires HTTPS and secure cookies")
-            if self.dev_skip_mfa or self.bootstrap_dev_users:
+            if self.dev_skip_mfa or self.bootstrap_dev_users or self.vertex_dev_enabled:
                 raise ValueError("Development shortcuts are forbidden in production")
             if not self.smtp_host or not self.smtp_from or not self.smtp_starttls:
                 raise ValueError("Production requires SMTP with STARTTLS and a sender address")
+        if self.vertex_dev_enabled and not self.bootstrap_dev_users:
+            raise ValueError("Development Vertex access requires bootstrapped development users")
         if self.bootstrap_dev_users:
             if len(self.dev_user_password.get_secret_value()) < 12 or len(self.dev_admin_password.get_secret_value()) < 12:
                 raise ValueError("Development account passwords must have at least 12 characters")

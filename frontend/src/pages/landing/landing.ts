@@ -1,13 +1,14 @@
 import template from './landing.html?raw'
 import { mountSidebar } from '../../features/sidebar/sidebar'
 import { UI } from '../../config/constants'
-import { auth, llm, type LlmMessage, type Provider, type ProviderConfig, type User } from '../../services/api'
+import { auth, llm, type GenerationProvider, type LlmMessage, type Provider, type ProviderConfig, type User } from '../../services/api'
 import './landing.css'
 
-const providerNames: Record<Provider, string> = {
+const providerNames: Record<GenerationProvider, string> = {
   openai: 'OpenAI',
   anthropic: 'Claude',
-  gemini: 'Gemini',
+  gemini: 'Gemini (API key)',
+  vertex_dev: 'Gemini (Vertex AI — development)',
 }
 
 export function renderLanding(root: HTMLElement, user: User, onLogout: () => void): () => void {
@@ -228,7 +229,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
     const selection = picker.value
     if (messages.length && conversationSelection && selection !== conversationSelection &&
         !window.confirm('The current conversation will be sent to the selected model and provider. Continue?')) return
-    const [provider, model] = JSON.parse(selection) as [Provider, string]
+    const [provider, model] = JSON.parse(selection) as [GenerationProvider, string]
     const next: LlmMessage[] = [...messages, { role: 'user', content: text }]
     if (next.length > 30 || next.reduce((total, message) => total + message.content.length, 0) > 60000) {
       showError('Conversation limit reached. Start a new chat.')
