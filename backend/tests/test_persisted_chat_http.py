@@ -27,6 +27,7 @@ class PersistedChatHttpTests(ProviderHttpFixture, unittest.TestCase):
             "ENVIRONMENT": "development",
             "PUBLIC_ORIGIN": cls.base,
             "BOOTSTRAP_DEV_USERS": "true",
+            "VERTEX_DEV_ENABLED": "true",
             "DEV_SKIP_MFA": "true",
             "DEV_USER_EMAIL": "llm-user@example.com",
             "DEV_USER_PASSWORD": "test-password-user",
@@ -34,8 +35,10 @@ class PersistedChatHttpTests(ProviderHttpFixture, unittest.TestCase):
             "DEV_ADMIN_PASSWORD": "test-password-admin",
         })
         bootstrap = (
-            "import uvicorn; from app.api.routes import runs; "
+            "import asyncio, uvicorn; from app.api.routes import runs; "
             "runs.generate_response = lambda body, request, user: {'text': 'Mock reply'}; "
+            "exec(\"async def fake_stream(messages):\\n    yield 'Streamed '\\n    if messages[-1]['content'] == 'Block':\\n        await asyncio.sleep(30)\\n    yield 'reply'\", globals()); "
+            "runs.stream_vertex_async = fake_stream; "
             f"uvicorn.run('app.main:app', host='127.0.0.1', port={cls.port})"
         )
         cls.process = subprocess.Popen(
@@ -138,6 +141,56 @@ class PersistedChatHttpTests(ProviderHttpFixture, unittest.TestCase):
             self.assertTrue(response.headers["Content-Type"].startswith("text/event-stream"))
         self.assertNotIn(b"id: 0\n", resumed)
         self.assertIn(b"id: 1\n", resumed)
+
+        streaming_turn = {
+            "run_id": str(uuid4()), "message_id": str(uuid4()), "revision": 2,
+            "provider": "vertex_dev", "model": "gemini-3.5-flash", "content": "Stream",
+        }
+        self.assertEqual(self.call(path + "/turns/stream", "POST", streaming_turn, admin)[0], 403)
+        wrong_model = {**streaming_turn, "model": "different-model"}
+        self.assertEqual(self.call(path + "/turns/stream", "POST", wrong_model, user)[0], 403)
+        status, body = self.call(path + "/turns/stream", "POST", streaming_turn, user)
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body)["run"]["id"], streaming_turn["run_id"])
+        stream_events = path + "/runs/" + streaming_turn["run_id"] + "/events/stream"
+        status, raw = self.call(stream_events, token=new_session)
+        self.assertEqual(status, 200)
+        self.assertIn(b'"type": "token"', raw)
+        self.assertIn(b'"type": "completed"', raw)
+        status, body = self.call(path + "/messages", token=new_session)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["messages"][-1]["content"], "Streamed reply")
+        status, body = self.call(path + "/turns/stream", "POST", streaming_turn, user)
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body)["run"]["status"], "completed")
+
+        blocked_turn = {
+            "run_id": str(uuid4()), "message_id": str(uuid4()), "revision": 4,
+            "provider": "vertex_dev", "model": "gemini-3.5-flash", "content": "Block",
+        }
+        status, _ = self.call(path + "/turns/stream", "POST", blocked_turn, user)
+        self.assertEqual(status, 202)
+        blocked_run = path + "/runs/" + blocked_turn["run_id"]
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            status, body = self.call(blocked_run + "/events", token=user)
+            self.assertEqual(status, 200)
+            if any(event["event_type"] == "token" for event in json.loads(body)["events"]):
+                break
+            time.sleep(0.05)
+        else:
+            self.fail("Streaming run did not persist its first token")
+        self.assertEqual(self.call(blocked_run + "/cancel", "POST", token=admin)[0], 404)
+        status, body = self.call(blocked_run + "/cancel", "POST", token=user)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["run"]["status"], "cancelled")
+        status, raw = self.call(blocked_run + "/events/stream", token=user)
+        self.assertEqual(status, 200)
+        self.assertIn(b'"type": "cancelled"', raw)
+        self.assertNotIn(b'"type": "completed"', raw)
+        status, body = self.call(path + "/messages", token=user)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["messages"][-1]["content"], "Block")
 
         self.assertEqual(self.call(path, "DELETE", token=new_session)[0], 204)
         self.assertEqual(self.call(events_path, token=new_session)[0], 404)

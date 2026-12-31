@@ -1,5 +1,6 @@
 """Persisted chat turns and run status."""
 
+import asyncio
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -7,10 +8,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.api.dependencies import enforce_rate_limit, require_user
-from app.api.routes.llm import GenerationProvider, GenerationRequest, Message, generate_response
+from app.api.routes.llm import GenerationProvider, GenerationRequest, Message, generate_response, vertex_allowed
 from app.db.session import pool
 from app.services.chat_graph import generate_graph
 from app.services.run_recovery import expire_abandoned_runs
+from app.services.llm import VERTEX_MODEL, stream_vertex_async
+from app.services.stream_executor import execute_stream
+from app.services.stream_store import fail_stream
 
 router = APIRouter(prefix="/api/chat/threads", tags=["chat runs"])
 
@@ -209,6 +213,31 @@ def prepare_turn(thread_id: UUID, body: TurnRequest, user: dict):
             (thread_id,),
         )
     return None, messages
+
+
+@router.post("/{thread_id}/turns/stream", status_code=202)
+async def start_stream_turn(
+    thread_id: UUID,
+    body: TurnRequest,
+    request: Request,
+    user: dict = Depends(require_user),
+):
+    """Start a development-only Vertex stream whose events can be replayed."""
+    if body.provider != "vertex_dev" or body.model != VERTEX_MODEL or not vertex_allowed(user):
+        raise HTTPException(403, "Vertex development access is not available.")
+    await asyncio.to_thread(enforce_rate_limit, f"chat-turn:{user['id']}", 20)
+    existing, messages = await asyncio.to_thread(prepare_turn, thread_id, body, user)
+    if existing is not None:
+        return existing
+    work = execute_stream(
+        thread_id, body.run_id, user["id"],
+        [message.model_dump() for message in messages],
+        stream_vertex_async,
+    )
+    if not request.app.state.stream_tasks.start(work):
+        await asyncio.to_thread(fail_stream, thread_id, body.run_id, user["id"])
+        raise HTTPException(503, "Streaming capacity is unavailable.")
+    return {"run": {"id": body.run_id, "status": "running"}, "revision": body.revision + 1}
 
 
 @router.post("/{thread_id}/turns")

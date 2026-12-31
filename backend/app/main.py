@@ -13,16 +13,19 @@ from app.api.routes.runs import router as runs_router
 from app.api.routes.threads import router as threads_router
 from app.core.config import get_settings
 from app.db.session import initialize, pool
+from app.services.stream_tasks import StreamTasks
 
 settings = get_settings()
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(application: FastAPI):
     initialize()
+    application.state.stream_tasks = StreamTasks()
     try:
         yield
     finally:
+        await application.state.stream_tasks.shutdown()
         pool.close()
 
 
