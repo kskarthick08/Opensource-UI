@@ -47,7 +47,7 @@ Run a TypeScript check and production build with:
 
 ```sh
 npm --prefix frontend run build
-node --test frontend/tests/format.test.mjs frontend/tests/speech.test.mjs
+node --test frontend/tests/format.test.mjs frontend/tests/speech.test.mjs frontend/tests/run-events.test.mjs
 ```
 
-The formatter tests use Node 24's built-in TypeScript support. `node frontend/tests/mock-chat-server.mjs` serves the built UI with a local in-memory mock for manual smoke testing; it is not a real backend.
+The frontend tests use Node 24's built-in TypeScript support. `node frontend/tests/mock-chat-server.mjs` serves the built UI with a local in-memory mock for manual smoke testing; it is not a real backend. A lifecycle-event SSE parser and authenticated client are available for integration, but the chat UI does not yet consume them or stream model tokens.

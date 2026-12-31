@@ -1,5 +1,6 @@
 import { API_PATHS } from '../config/api'
-import { request, type GenerationProvider, type ThreadSummary } from './api'
+import { request, requestResponse, type GenerationProvider, type ThreadSummary } from './api'
+import { consumeRunEvents, type RunEvent } from './run-events'
 
 export interface StoredMessage {
   id: string
@@ -57,4 +58,21 @@ export const threadApi = {
     }),
   run: (id: string, runId: string) =>
     request<{ run: ChatRun }>(API_PATHS.chat.run(id, runId)),
+  async streamEvents(
+    id: string,
+    runId: string,
+    onEvent: (event: RunEvent) => void,
+    after = -1,
+    signal?: AbortSignal,
+  ): Promise<number> {
+    if (!Number.isSafeInteger(after) || after < -1) throw new Error('Invalid event cursor.')
+    const response = await requestResponse(`${API_PATHS.chat.runEventsStream(id, runId)}?after=${after}`, {
+      headers: { Accept: 'text/event-stream' },
+      signal,
+    })
+    if (!response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream') || !response.body) {
+      throw new Error('Run event stream is unavailable.')
+    }
+    return consumeRunEvents(response.body, onEvent, after)
+  },
 }

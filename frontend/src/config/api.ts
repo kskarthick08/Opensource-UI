@@ -32,6 +32,7 @@ export const API_PATHS = {
     thread: (id: string) => `/chat/threads/${segment(id)}`,
     messages: (id: string) => `/chat/threads/${segment(id)}/messages`,
     run: (id: string, runId: string) => `/chat/threads/${segment(id)}/runs/${segment(runId)}`,
+    runEventsStream: (id: string, runId: string) => `/chat/threads/${segment(id)}/runs/${segment(runId)}/events/stream`,
     turns: (id: string) => `/chat/threads/${segment(id)}/turns`,
     stream: (id: string) => `/chat/threads/${segment(id)}/stream`,
   },
