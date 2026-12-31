@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Activity, ArrowUp, Check, ChevronDown, ChevronRight, CircleHelp, Clapperboard, Clock3, Code2, FileText, Images, Keyboard, Lightbulb, LogOut, Mic, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Pin, Search, Settings, Sparkles, Square, SunMoon, Trash2, UserRound, X } from 'lucide-react'
+import { Activity, ArrowUp, Check, ChevronDown, ChevronRight, CircleHelp, Clapperboard, Clock3, Cloud, Code2, FileText, Images, Keyboard, Lightbulb, LogOut, Mic, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Pin, Plus, Search, Settings, Sparkles, Square, SunMoon, Trash2, UserRound, X } from 'lucide-react'
 import { ChatMessage } from './components/ChatMessage'
 import { PreviewLogin } from './components/PreviewLogin'
 import { useMockChats } from './hooks/useMockChats'
@@ -43,7 +43,9 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [themeOpen, setThemeOpen] = useState(false)
+  const [uploadOpen, setUploadOpen] = useState(false)
   const profileRef = useRef<HTMLDivElement>(null)
+  const uploadRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLDivElement>(null)
   const composerPreviousTop = useRef<number | null>(null)
   const [draft, setDraft] = useState('')
@@ -83,6 +85,15 @@ export default function App() {
   }, [profileOpen, settingsOpen])
 
   useEffect(() => {
+    if (!uploadOpen) return
+    const close = (event: PointerEvent) => {
+      if (event.target instanceof Node && !uploadRef.current?.contains(event.target)) setUploadOpen(false)
+    }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [uploadOpen])
+
+  useEffect(() => {
     const handleKey = (event: globalThis.KeyboardEvent) => {
       if (!signedIn || event.isComposing || event.repeat) return
       const command = event.metaKey || event.ctrlKey
@@ -111,6 +122,7 @@ export default function App() {
         window.setTimeout(() => inputRef.current?.focus(), 0)
       } else if (event.key === 'Escape') {
         if (dialog) setDialog(null)
+        else if (uploadOpen) setUploadOpen(false)
         else if (themeOpen) setThemeOpen(false)
         else if (settingsOpen) setSettingsOpen(false)
         else if (profileOpen) setProfileOpen(false)
@@ -157,6 +169,7 @@ export default function App() {
     setFile(null)
     if (fileRef.current) fileRef.current.value = ''
     setMic(false)
+    setUploadOpen(false)
     setMenuId(null)
     setProfileOpen(false)
     setSettingsOpen(false)
@@ -170,6 +183,7 @@ export default function App() {
     if (!draft.trim() || chat.streaming) return
     if (!chat.activeChat && composerRef.current) composerPreviousTop.current = composerRef.current.getBoundingClientRect().top
     chat.send(draft)
+    setUploadOpen(false)
     setDraft('')
     setFile(null)
     setMic(false)
@@ -244,7 +258,7 @@ export default function App() {
         <div className="sidebar-foot"><span className="status-dot" /><span>Local preview · Mock data</span></div>
       </div>
     </aside>
-    <main className={`main ${welcomePhase === 'chat' && !chat.activeChat ? 'chat-empty' : ''}`}>
+    <main className={`main ${welcomePhase === 'chat' && !chat.activeChat ? 'chat-empty' : ''} ${draft.trim() ? 'has-draft' : ''}`}>
       <header className="header">
         <div className="header-left">
           <div className="brand-title">NTT DATA <span>AI</span></div>
@@ -260,16 +274,10 @@ export default function App() {
           <button type="button" onClick={() => setWelcomePhase('leaving')}>Click anywhere here to continue, or wait a moment.</button>
         </div>
       </section> : <div className="main-scroll" key={chat.activeId ?? 'welcome'}>
-        {!chat.activeChat ? <section className="welcome content-width">
+        {!chat.activeChat ? <section className="welcome content-width" aria-hidden={Boolean(draft.trim())} inert={Boolean(draft.trim())}>
           <div className="welcome-inner">
             <h1 className="chat-heading">How can I help you today<span className="heading-dot">?</span></h1>
-            <p className="welcome-copy">Choose a starting point or ask anything below.</p>
-            <div className="suggestion-grid">{suggestions.map(item => {
-              const SuggestionIcon = icons[item.icon]
-              return <button key={item.label} className="suggestion" onClick={() => { setDraft(item.prompt); inputRef.current?.focus() }}>
-                <span className="suggestion-icon"><SuggestionIcon size={19} /></span><span className="suggestion-label">{item.label}</span><span className="suggestion-title">{item.title}</span>
-              </button>
-            })}</div>
+            <p className="welcome-copy">Ask anything or choose a starting point below.</p>
           </div>
         </section> : <section className="conversation content-width" aria-label="Conversation">
           {chat.activeChat.messages.map(message => <ChatMessage key={message.id} message={message} lastAssistant={message.id === lastAssistant} streaming={chat.streaming}
@@ -282,16 +290,42 @@ export default function App() {
         {notice && <div className="notice" role="status">{notice}<button type="button" onClick={() => setNotice('')} aria-label="Dismiss"><X size={14} /></button></div>}
         <form className="composer" onSubmit={submit}>
           {file && <div className="attachment-chip"><FileText size={15} /><span>{file.name}</span><button type="button" aria-label="Remove attachment" onClick={() => { setFile(null); if (fileRef.current) fileRef.current.value = '' }}><X size={14} /></button></div>}
-          <textarea ref={inputRef} value={draft} onChange={event => { setDraft(event.target.value); event.target.style.height = 'auto'; event.target.style.height = `${Math.min(event.target.scrollHeight, 160)}px` }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit() } }} rows={1} placeholder="Ask NTT DATA AI..." aria-label="Message" />
           <div className="composer-actions"><div className="composer-tools">
             <input ref={fileRef} type="file" hidden onChange={event => { setFile(event.target.files?.[0] ?? null); if (event.target.files?.[0]) setNotice('Attachment preview only. The file is not read, uploaded, or used by the simulated response.') }} />
-            <IconButton label="Attach file" onClick={() => fileRef.current?.click()}><Paperclip size={19} /></IconButton>
+            <div className="upload-area" ref={uploadRef}>
+              <button type="button" className="icon-button" aria-label={uploadOpen ? 'Close upload menu' : 'Open upload menu'} aria-expanded={uploadOpen} aria-controls="upload-menu" onClick={() => setUploadOpen(open => !open)}>{uploadOpen ? <X size={19} /> : <Plus size={21} />}</button>
+              {uploadOpen && <div className="upload-menu" id="upload-menu" aria-label="Upload options">
+                <div className="upload-sources">
+                  <button type="button" onClick={() => { setUploadOpen(false); fileRef.current?.click() }}><Paperclip size={19} /><span>Files</span></button>
+                  <button type="button" disabled title="Not available in this preview"><Cloud size={19} /><span>Drive</span></button>
+                  <button type="button" disabled title="Not available in this preview"><Images size={19} /><span>Photos</span></button>
+                </div>
+                <div className="upload-tools">
+                  <button type="button" disabled title="Not available in this preview"><Images size={18} />Create image</button>
+                  <button type="button" disabled title="Not available in this preview"><Clapperboard size={18} />Create video</button>
+                  <button type="button" disabled title="Not available in this preview"><FileText size={18} />Canvas</button>
+                  <button type="button" disabled title="Not available in this preview"><Search size={18} />Deep research</button>
+                </div>
+                <p>File selection is a preview only. Cloud sources and tools are unavailable.</p>
+              </div>}
+            </div>
+          </div>
+          <textarea ref={inputRef} value={draft} onChange={event => { setDraft(event.target.value); event.target.style.height = 'auto'; event.target.style.height = `${Math.min(event.target.scrollHeight, 160)}px` }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit() } }} rows={1} placeholder="Ask NTT DATA AI..." aria-label="Message" />
+          <div className="composer-end">
             <IconButton label={mic ? 'Turn off microphone preview' : 'Microphone preview'} className={mic ? 'mic-active' : ''} onClick={() => { setMic(!mic); setNotice(mic ? 'Microphone preview turned off.' : 'Microphone is a visual preview only. No audio is recorded.') }}><Mic size={19} /></IconButton>
-            <span className="composer-hint">{mic ? 'Mic preview on' : 'Your space to think'}</span>
-          </div>{chat.streaming ? <IconButton className="send-button" label="Stop response" onClick={chat.stop}><Square size={16} fill="currentColor" /></IconButton> : <button className="send-button" aria-label="Send message" type="submit" disabled={!draft.trim()}><ArrowUp size={20} /></button>}</div>
+            {chat.streaming ? <IconButton className="send-button" label="Stop response" onClick={chat.stop}><Square size={16} fill="currentColor" /></IconButton> : draft.trim() && <button className="send-button send-appear" aria-label="Send message" type="submit"><ArrowUp size={20} /></button>}
+          </div></div>
         </form>
         <p className="disclaimer">Simulated responses can be inaccurate. Nothing is sent to an AI provider.</p>
       </div></div>}
+      {welcomePhase === 'chat' && !chat.activeChat && <div className="empty-suggestions" aria-hidden={Boolean(draft.trim())} inert={Boolean(draft.trim())}>
+        <div className="suggestion-grid content-width">{suggestions.map(item => {
+          const SuggestionIcon = icons[item.icon]
+          return <button key={item.label} className="suggestion" onClick={() => { setDraft(item.prompt); inputRef.current?.focus() }}>
+            <span className="suggestion-icon"><SuggestionIcon size={19} /></span><span className="suggestion-label">{item.label}</span><span className="suggestion-title">{item.title}</span>
+          </button>
+        })}</div>
+      </div>}
     </main>
     {dialog && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setDialog(null) }}>
       <div className={`modal ${dialog === 'search' ? 'search-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="dialog-title" ref={dialogRef} tabIndex={-1}>
