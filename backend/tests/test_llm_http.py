@@ -11,8 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
-@unittest.skipUnless(os.getenv("LLM_TEST_DATABASE") == "1", "requires isolated PostgreSQL")
-class ProviderHttpTests(unittest.TestCase):
+class ProviderHttpFixture:
     @classmethod
     def setUpClass(cls):
         with socket.socket() as sock:
@@ -69,6 +68,8 @@ class ProviderHttpTests(unittest.TestCase):
         except HTTPError as exc:
             return exc.code, exc.read()
 
+@unittest.skipUnless(os.getenv("LLM_TEST_DATABASE") == "1", "requires isolated PostgreSQL")
+class ProviderHttpTests(ProviderHttpFixture, unittest.TestCase):
     def test_authorization_and_provider_isolation(self):
         status, _ = self.call("/api/llm/providers")
         self.assertEqual(status, 401)

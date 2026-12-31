@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.api.dependencies import enforce_rate_limit, require_user
 from app.api.routes.llm import GenerationProvider, GenerationRequest, Message, generate_response
 from app.db.session import pool
+from app.services.chat_graph import generate_graph
 from app.services.run_recovery import expire_abandoned_runs
 
 router = APIRouter(prefix="/api/chat/threads", tags=["chat runs"])
@@ -153,12 +154,19 @@ def create_turn(
         )
 
     try:
-        result = generate_response(
-            GenerationRequest(provider=body.provider, model=body.model, messages=messages),
-            request,
-            user,
-        )
-        text = result["text"]
+        def invoke_provider(graph_messages: list[dict[str, str]]) -> str:
+            result = generate_response(
+                GenerationRequest(
+                    provider=body.provider,
+                    model=body.model,
+                    messages=[Message(**message) for message in graph_messages],
+                ),
+                request,
+                user,
+            )
+            return result["text"]
+
+        text = generate_graph([message.model_dump() for message in messages], invoke_provider)
         if not isinstance(text, str) or not text.strip() or len(text) > 12000:
             raise ValueError("Invalid provider response")
     except Exception:

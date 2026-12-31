@@ -11,11 +11,11 @@ from urllib.error import URLError
 from urllib.request import urlopen
 from uuid import uuid4
 
-from test_llm_http import ProviderHttpTests
+from test_llm_http import ProviderHttpFixture
 
 
 @unittest.skipUnless(os.getenv("LLM_TEST_DATABASE") == "1", "requires isolated PostgreSQL")
-class PersistedChatHttpTests(ProviderHttpTests):
+class PersistedChatHttpTests(ProviderHttpFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with socket.socket() as sock:

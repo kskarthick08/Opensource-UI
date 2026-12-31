@@ -5,11 +5,11 @@ import os
 import unittest
 from uuid import uuid4
 
-from test_llm_http import ProviderHttpTests
+from test_llm_http import ProviderHttpFixture
 
 
 @unittest.skipUnless(os.getenv("LLM_TEST_DATABASE") == "1", "requires isolated PostgreSQL")
-class ThreadHttpTests(ProviderHttpTests):
+class ThreadHttpTests(ProviderHttpFixture, unittest.TestCase):
     def test_thread_lifecycle_and_isolation(self):
         def login(email, password):
             status, body = self.call(
