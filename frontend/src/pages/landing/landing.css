@@ -237,6 +237,10 @@ html[data-theme="dark"] .message--user p { background: #28465f; }
 .chat-composer .attachment-toggle { color: var(--text); background: transparent; cursor: pointer; }
 .chat-composer .attachment-toggle:hover:not(:disabled) { background: var(--border); }
 .chat-composer .attachment-toggle:disabled { opacity: .45; cursor: not-allowed; }
+.chat-composer .microphone-button { color: var(--text); background: transparent; }
+.chat-composer .microphone-button:hover:not(:disabled) { background: var(--border); }
+.chat-composer .microphone-button[aria-pressed="true"] { color: #fff; background: #b92e3a; }
+.chat-composer .microphone-button:disabled { opacity: .45; background: transparent; }
 .chat-composer .send-button { color: #10203a; background: #a8d3f7; }
 .chat-composer .send-button:disabled { opacity: .45; background: var(--border); }
 .chat-page--typing .chat-intro { opacity: 0; transform: translateY(-8px); pointer-events: none; }

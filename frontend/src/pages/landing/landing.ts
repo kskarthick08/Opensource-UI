@@ -1,6 +1,7 @@
 import template from './landing.html?raw'
 import { mountSidebar } from '../../features/sidebar/sidebar'
 import { formatAssistantMessage } from '../../features/chat/format'
+import { mountSpeech, type SpeechController } from '../../features/chat/speech'
 import { UI } from '../../config/constants'
 import { ApiError, auth, llm, type GenerationProvider, type LlmMessage, type Provider, type ProviderConfig, type ThreadSummary, type User } from '../../services/api'
 import { threadApi, type TurnInput } from '../../services/thread-api'
@@ -27,6 +28,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
   let threads: ThreadSummary[] = []
   let activeThread: ThreadSummary | null = null
   let pendingTurn: TurnInput | null = null
+  let speech: SpeechController | null = null
 
   const get = <T extends Element>(selector: string): T => {
     const element = root.querySelector<T>(selector)
@@ -66,11 +68,12 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
   }
 
   function updateControls(): void {
-    send.disabled = busy || (!pendingTurn && (!picker.value || !input.value.trim()))
+    send.disabled = busy || input.readOnly || (!pendingTurn && (!picker.value || !input.value.trim()))
     input.disabled = busy || pendingTurn !== null
     picker.disabled = busy || pendingTurn !== null || picker.options.length === 0 || !picker.value
     send.setAttribute('aria-label', pendingTurn ? 'Check or retry pending request' : 'Send message')
-    sidebar.setBusy(busy)
+    sidebar.setBusy(busy || input.readOnly)
+    speech?.setDisabled(busy || pendingTurn !== null)
   }
 
   function showError(message: string): void {
@@ -163,7 +166,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
     user,
     signal,
     onNewChat: () => {
-      if (busy) return
+      if (busy || input.readOnly) return
       if (pendingTurn) { showError('Resolve the pending run before switching chats.'); return }
       if (input.value.trim() && !window.confirm('Discard the unsent draft?')) return
       activeThread = null
@@ -178,7 +181,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
       input.focus()
     },
     onSelectThread: (id) => {
-      if (busy || id === activeThread?.id) return
+      if (busy || input.readOnly || id === activeThread?.id) return
       if (pendingTurn) { showError('Resolve the pending run before switching chats.'); return }
       if (input.value.trim() && !window.confirm('Discard the unsent draft?')) return
       busy = true
@@ -188,7 +191,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
         .finally(() => { busy = false; if (!disposed) updateControls() })
     },
     onRename: () => {
-      if (busy || !activeThread) return
+      if (busy || input.readOnly || !activeThread) return
       if (pendingTurn) { showError('Resolve the pending run before renaming this chat.'); return }
       const title = window.prompt('Rename chat', activeThread.title)?.trim()
       if (!title || title === activeThread.title) return
@@ -200,7 +203,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
         .finally(() => { busy = false; if (!disposed) updateControls() })
     },
     onDeleteThread: () => {
-      if (busy || !activeThread) return
+      if (busy || input.readOnly || !activeThread) return
       if (pendingTurn) { showError('Resolve the pending run before deleting this chat.'); return }
       if (!window.confirm('Permanently delete this chat and its saved messages?')) return
       const id = activeThread.id
@@ -242,6 +245,14 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
       dialog.showModal()
     },
   })
+
+  speech = mountSpeech(
+    get<HTMLButtonElement>('.microphone-button'),
+    input,
+    get<HTMLElement>('[data-speech-status]'),
+    updateControls,
+  )
+  updateControls()
 
   welcome.addEventListener('click', showChat, { signal })
   timer = window.setTimeout(showChat, UI.welcomeDurationMs)
@@ -313,7 +324,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
   composer.addEventListener('submit', async (event) => {
     event.preventDefault()
     const text = input.value.trim()
-    if (busy || (!pendingTurn && (!text || !picker.value))) return
+    if (busy || input.readOnly || (!pendingTurn && (!text || !picker.value))) return
     const selection = pendingTurn ? JSON.stringify([pendingTurn.provider, pendingTurn.model]) : picker.value
     if (!pendingTurn && messages.length && selection !== conversationSelection &&
         !window.confirm('Recent conversation history will be sent to the selected model and provider. Continue?')) return
@@ -393,6 +404,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
 
   return () => {
     disposed = true
+    speech?.dispose()
     clearTimeout(timer)
     keyInput.value = ''
     controller.abort()
