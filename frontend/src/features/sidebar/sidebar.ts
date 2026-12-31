@@ -1,19 +1,20 @@
 import template from './sidebar.html?raw'
 import logo from '../../assets/ntt-data-logo.png'
 import compactLogo from '../../assets/Logo.png'
-import { DEMO_LOGIN, UI } from '../../config/constants'
-import type { ThreadSummary, User } from '../../services/api'
+import { UI } from '../../config/constants'
+import { auth, type ThreadSummary, type User } from '../../services/api'
 import './sidebar.css'
 
 type Theme = 'light' | 'dark' | 'system'
 
 export interface SidebarOptions {
-  user: User | null
+  user: User
   signal: AbortSignal
   onNewChat: () => void
   onSelectThread: (id: string) => void
   onRename: () => void
   onLogout: () => void
+  onPasswordChanged: () => void
   onFocusPrompt: () => void
 }
 
@@ -51,10 +52,10 @@ export function mountSidebar(host: HTMLElement, options: SidebarOptions): Sideba
   get<HTMLImageElement>('.sidebar-logo').src = logo
   get<HTMLImageElement>('.sidebar-compact-logo').src = compactLogo
   host.querySelectorAll<HTMLElement>('[data-sidebar-name]').forEach((element) => {
-    element.textContent = options.user?.display_name ?? DEMO_LOGIN.displayName
+    element.textContent = options.user.display_name
   })
   host.querySelectorAll<HTMLElement>('[data-sidebar-email]').forEach((element) => {
-    element.textContent = options.user?.email ?? DEMO_LOGIN.email
+    element.textContent = options.user.email
   })
 
   try {
@@ -157,6 +158,33 @@ export function mountSidebar(host: HTMLElement, options: SidebarOptions): Sideba
       get<HTMLDialogElement>(`.${action}-dialog`).showModal()
     }, { signal })
   }
+  const passwordForm = get<HTMLFormElement>('[data-password-form]')
+  const passwordStatus = get<HTMLElement>('[data-password-status]')
+  const profileDialog = get<HTMLDialogElement>('.profile-dialog')
+  profileDialog.addEventListener('close', () => {
+    passwordForm.reset()
+    passwordStatus.hidden = true
+  }, { signal })
+  passwordForm.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (!passwordForm.reportValidity()) return
+    const current = get<HTMLInputElement>('#current-password')
+    const next = get<HTMLInputElement>('#new-password')
+    const code = get<HTMLInputElement>('#password-code')
+    const submit = passwordForm.querySelector<HTMLButtonElement>('button[type="submit"]')!
+    submit.disabled = true
+    passwordStatus.hidden = true
+    try {
+      await auth.changePassword(current.value, next.value, code.value || undefined)
+      passwordForm.reset()
+      options.onPasswordChanged()
+    } catch (error) {
+      passwordStatus.textContent = error instanceof Error ? error.message : 'Unable to change password.'
+      passwordStatus.hidden = false
+    } finally {
+      submit.disabled = false
+    }
+  }, { signal })
   host.querySelectorAll<HTMLDialogElement>('dialog').forEach((dialog) => {
     dialog.querySelector<HTMLButtonElement>('[data-close]')?.addEventListener('click', () => dialog.close(), { signal })
     dialog.addEventListener('close', () => profile.focus(), { signal })
@@ -208,7 +236,7 @@ export function mountSidebar(host: HTMLElement, options: SidebarOptions): Sideba
 
   return {
     renderThreads(threads, activeId) {
-      rename.hidden = !activeId || !options.user
+      rename.hidden = !activeId
       threadList.replaceChildren()
       for (const item of threads) {
         const button = document.createElement('button')

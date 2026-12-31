@@ -8,6 +8,14 @@ export interface User {
   avatar_url?: string | null
 }
 
+export type LoginResult =
+  | { status: 'authenticated'; user: User }
+  | { status: 'mfa_required'; challenge: string }
+  | { status: 'mfa_enrollment_required'; challenge: string; secret: string; provisioning_uri: string }
+
+interface SessionResponse { access_token: string; user: User }
+type LoginResponse = SessionResponse | Exclude<LoginResult, { status: 'authenticated' }>
+
 export interface ThreadSummary {
   id: string
   title: string
@@ -99,20 +107,46 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
 const json = (body: unknown): string => JSON.stringify(body)
 
 export const auth = {
-  async login(email: string, password: string): Promise<User> {
+  async login(email: string, password: string): Promise<LoginResult> {
     accessToken = null
-    const data = await request<{ access_token: string; user: User }>(API_PATHS.auth.login, {
+    const data = await request<LoginResponse>(API_PATHS.auth.login, {
       method: 'POST', body: json({ email, password }),
     })
+    if ('access_token' in data && typeof data.access_token === 'string' && data.user) {
+      accessToken = data.access_token
+      return { status: 'authenticated', user: data.user }
+    }
+    if ('status' in data && (data.status === 'mfa_required' || data.status === 'mfa_enrollment_required') && typeof data.challenge === 'string') return data
+    throw new Error('Invalid login response.')
+  },
+  async verifyMfa(challenge: string, code: string, enrollment: boolean): Promise<User> {
+    const data = await request<SessionResponse>(enrollment ? API_PATHS.auth.mfaEnroll : API_PATHS.auth.mfaVerify, {
+      method: 'POST', body: json({ challenge, code }),
+    })
+    if (typeof data.access_token !== 'string' || !data.user) throw new Error('Invalid verification response.')
     accessToken = data.access_token
     return data.user
   },
-  async register(email: string, password: string, display_name: string): Promise<User> {
-    await request(API_PATHS.auth.register, { method: 'POST', body: json({ email, password, display_name }) })
-    return auth.login(email, password)
+  register(email: string, password: string, display_name: string): Promise<{ message: string }> {
+    return request(API_PATHS.auth.register, { method: 'POST', body: json({ email, password, display_name }) })
+  },
+  verifyEmail(token: string): Promise<{ message: string }> {
+    return request(API_PATHS.auth.verifyEmail, { method: 'POST', body: json({ token }) })
+  },
+  resendVerification(email: string): Promise<{ message: string }> {
+    return request(API_PATHS.auth.resendVerification, { method: 'POST', body: json({ email }) })
+  },
+  resetPassword(token: string, new_password: string, code?: string): Promise<{ message: string }> {
+    return request(API_PATHS.auth.resetPassword, { method: 'POST', body: json({ token, new_password, ...(code ? { code } : {}) }) })
   },
   forgotPassword(email: string): Promise<unknown> {
     return request(API_PATHS.auth.forgotPassword, { method: 'POST', body: json({ email }) })
+  },
+  async changePassword(current_password: string, new_password: string, code?: string): Promise<void> {
+    await request(API_PATHS.auth.changePassword, {
+      method: 'POST', body: json({ current_password, new_password, ...(code ? { code } : {}) }),
+    })
+    accessToken = null
   },
   async restore(): Promise<User | null> {
     try {

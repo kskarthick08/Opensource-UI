@@ -1,28 +1,29 @@
 <div class="workspace-layout">
   <div class="sidebar-host" data-sidebar></div>
   <main class="welcome-page">
+    <header class="workspace-header">
+      <div class="model-picker">
+        <label for="chat-model">Model</label>
+        <select id="chat-model" disabled aria-describedby="model-selection-help">
+          <option>Loading model…</option>
+        </select>
+        <span id="model-selection-help" class="sr-only">Models are provided by the server. Selection is available when multiple models are allowed.</span>
+      </div>
+      <p class="model-status" data-model-status role="status"></p>
+    </header>
     <section class="welcome-stage" aria-labelledby="welcome-heading">
       <div class="welcome-card">
         <div class="eyebrow"><span></span> YOUR WORKSPACE</div>
         <h1 id="welcome-heading">Welcome, <span data-name></span><span class="heading-dot">.</span></h1>
-        <p data-login-description></p>
         <p class="welcome-intro">Your ideas start here. Let’s explore what’s possible together.</p>
         <button class="welcome-continue" type="button">Click anywhere here to continue, or wait a moment.</button>
       </div>
     </section>
     <section class="chat-page" aria-labelledby="chat-heading" hidden>
       <div class="chat-page-content">
-        <div class="model-picker">
-          <label for="chat-model">Model</label>
-          <select id="chat-model" disabled aria-describedby="model-selection-help">
-            <option>Loading model…</option>
-          </select>
-          <span id="model-selection-help" class="sr-only">Models are provided by the server. Selection is available when multiple models are allowed.</span>
-        </div>
         <div class="chat-intro"><h1 id="chat-heading">How can I help you today<span class="heading-dot">?</span></h1></div>
         <div class="conversation" aria-label="Conversation" aria-live="polite" hidden></div>
         <div class="composer-area">
-          <p class="chat-hint" data-model-status role="status"></p>
           <p class="chat-error" role="alert" hidden></p>
           <button type="button" data-action="reload" hidden>Reload chat</button>
           <button type="button" data-action="stop" hidden>Stop receiving response</button>

@@ -13,6 +13,11 @@ export const API_PATHS = {
     me: '/auth/me',
     forgotPassword: '/auth/forgot-password',
     resetPassword: '/auth/reset-password',
+    verifyEmail: '/auth/verify-email',
+    resendVerification: '/auth/resend-verification',
+    mfaVerify: '/auth/mfa/verify',
+    mfaEnroll: '/auth/mfa/enroll',
+    changePassword: '/auth/change-password',
   },
   chat: {
     model: '/chat/model',

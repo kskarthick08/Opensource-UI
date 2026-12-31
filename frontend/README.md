@@ -13,14 +13,9 @@ npm --prefix frontend run dev
 
 Open the URL printed by Vite.
 
-## Development login
+## Authentication
 
-When running the Vite development server, use the credentials in `src/config/constants.ts`:
-
-- Email: `demo@example.com`
-- Password: `demo1234`
-
-This opens the workspace for visual review. It does not authenticate with the backend; chat, history, documents and memory require a real account and a compatible backend. A submitted dummy prompt displays a sign-in requirement, not an AI response. The dummy login is disabled in production builds. Do not use these credentials for a real account.
+The workspace requires a successful login or restored session. The new authentication backend and local Docker setup are documented in `../backend/README.md`. They are development drafts and have not been validated end to end.
 
 ## API configuration
 
@@ -30,7 +25,7 @@ This opens the workspace for visual review. It does not authenticate with the ba
 - `vite.config.ts` proxies development requests under `/api` to the backend. The default target is `http://localhost:8000`; override it with `DEV_API_PROXY_TARGET` in `frontend/.env.local`. It must be an HTTP(S) origin without a path or credentials.
 - For production, configure the web server to route `/api` to the backend using the same origin.
 
-Real sign-in, account recovery and chat require the backend. No backend credentials or API keys should be placed in frontend configuration.
+Sign-in and account recovery require the authentication backend. The new backend does not implement the chat, model, document, or memory APIs; those features remain unavailable without a compatible service. No backend credentials or API keys should be placed in frontend configuration.
 
 ## Models and attachments
 

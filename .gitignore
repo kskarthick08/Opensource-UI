@@ -9,6 +9,9 @@ node_modules/
 dist/
 coverage/
 *.tsbuildinfo
+.venv/
+__pycache__/
+*.py[cod]
 
 # Local environment and logs
 .env

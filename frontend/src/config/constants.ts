@@ -17,14 +17,6 @@ export const UI = {
   themeStorageKey: 'moa-theme',
 } as const
 
-/** Local UI preview only. Never accepted as a backend session. */
-export const DEMO_LOGIN = {
-  enabled: import.meta.env.DEV,
-  email: 'demo@example.com',
-  password: 'demo1234',
-  displayName: 'Alex',
-} as const
-
 export const TEXT = {
   loading: 'Loading your workspace…',
   modelLoading: 'Loading server model configuration…',
@@ -32,5 +24,4 @@ export const TEXT = {
   historyError: 'Unable to load chat history. Check the server and database migration.',
   noModel: 'No chat model is configured on the server.',
   chatError: 'Unable to confirm this chat update. Reload the chat before retrying; the request may have completed.',
-  signInRequired: 'Sign in with an account to use chat and saved history.',
 } as const

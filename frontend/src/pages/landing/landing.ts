@@ -1,11 +1,11 @@
 import template from './landing.html?raw'
 import { mountSidebar } from '../../features/sidebar/sidebar'
-import { DEMO_LOGIN, UI, TEXT } from '../../config/constants'
+import { UI, TEXT } from '../../config/constants'
 import { auth, chat, type Model, type Thread, type ThreadSummary, type User } from '../../services/api'
 import { mountChatTools } from '../../features/chat-tools/tools'
 import './landing.css'
 
-export function renderLanding(root: HTMLElement, user: User | null, onLogout: () => void): () => void {
+export function renderLanding(root: HTMLElement, user: User, onLogout: () => void): () => void {
   root.innerHTML = template
   const controller = new AbortController()
   const signal = controller.signal
@@ -60,7 +60,7 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
   openDocuments.addEventListener('click', () => {
     closeAttachmentMenu()
     const documents = root.querySelector<HTMLDetailsElement>('[data-documents]')
-    if (!user || !documents) return
+    if (!documents) return
     documents.open = true
     documents.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' })
     documents.querySelector<HTMLElement>('summary')?.focus()
@@ -99,10 +99,9 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
     updateControls()
   }, { signal })
 
-  root.querySelectorAll<HTMLElement>('[data-name]').forEach((element) => { element.textContent = user?.display_name ?? DEMO_LOGIN.displayName })
-  get<HTMLElement>('[data-login-description]').textContent = user ? `Logged in as ${user.email}` : ''
+  root.querySelectorAll<HTMLElement>('[data-name]').forEach((element) => { element.textContent = user.display_name })
   input.maxLength = UI.maxMessageLength
-  mountChatTools(get<HTMLElement>('[data-chat-tools]'), Boolean(user), signal)
+  mountChatTools(get<HTMLElement>('[data-chat-tools]'), true, signal)
 
   const sidebar = mountSidebar(get<HTMLElement>('[data-sidebar]'), {
     user,
@@ -111,6 +110,7 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
     onSelectThread: (id) => { void selectThread(id) },
     onRename: () => { void renameChat() },
     onLogout: () => { void logout() },
+    onPasswordChanged: onLogout,
     onFocusPrompt: () => { if (!input.disabled) input.focus() },
   })
 
@@ -119,13 +119,13 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
     error.hidden = !message
   }
   function updateControls(): void {
-    const canSend = user ? Boolean(model?.available && model.model) : DEMO_LOGIN.enabled
+    const canSend = Boolean(model?.available && model.model)
     send.disabled = busy || uncertain || !canSend || !input.value.trim() || Boolean(image && (input.value.trim().length > UI.maxImagePromptLength || !model?.streaming || !model.accepts_image_input))
     input.disabled = busy
     modelPicker.disabled = busy || uncertain || !model?.available || model.provider !== 'OpenAI' || (model.allowed_models?.length ?? 0) < 2
-    imageInput.disabled = busy || !user || !model?.streaming || !model.accepts_image_input
+    imageInput.disabled = busy || !model?.streaming || !model.accepts_image_input
     attachImage.disabled = imageInput.disabled
-    openDocuments.disabled = busy || !user
+    openDocuments.disabled = busy
     attachmentToggle.disabled = busy
     removeImage.disabled = busy
     chatPage.classList.toggle('chat-page--typing', Boolean(input.value.trim()) && !chatPage.classList.contains('chat-page--started'))
@@ -245,7 +245,7 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
   }
 
   async function selectThread(id: string): Promise<void> {
-    if (!user || busy) return
+    if (busy) return
     if (uncertain && thread?.id !== id) {
       showError('Reload the current chat before switching; a previous request may have completed.')
       return
@@ -297,7 +297,7 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
     input.focus()
   }
   async function renameChat(): Promise<void> {
-    if (!user || !thread || busy || uncertain) return
+    if (!thread || busy || uncertain) return
     const selected = thread
     const title = window.prompt('Rename chat', selected.title)
     if (title === null || title.trim() === selected.title) return
@@ -340,33 +340,7 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
     event.preventDefault()
     const text = input.value.trim()
     if (busy || uncertain || !text) return
-    if (!user && DEMO_LOGIN.enabled) {
-      const composerArea = get<HTMLElement>('.composer-area')
-      const previousTop = composerArea.getBoundingClientRect().top
-      conversation.hidden = false
-      chatPage.classList.add('chat-page--started')
-      chatPage.classList.remove('chat-page--typing')
-      const pending = document.createElement('article')
-      pending.className = 'message message--user message--pending'
-      const prompt = document.createElement('p')
-      prompt.textContent = text
-      pending.append(prompt)
-      const notice = document.createElement('p')
-      notice.className = 'chat-local-status'
-      notice.setAttribute('role', 'status')
-      notice.textContent = TEXT.signInRequired
-      conversation.append(pending, notice)
-      input.value = ''
-      input.style.height = ''
-      updateControls()
-      conversation.scrollTop = conversation.scrollHeight
-      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        const offset = previousTop - composerArea.getBoundingClientRect().top
-        composerArea.animate([{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }], { duration: UI.composerTransitionMs, easing: 'cubic-bezier(.2,.7,.2,1)' })
-      }
-      return
-    }
-    if (!user || !model?.available || !model.model || (image && (text.length > UI.maxImagePromptLength || !model.streaming || !model.accepts_image_input))) return
+    if (!model?.available || !model.model || (image && (text.length > UI.maxImagePromptLength || !model.streaming || !model.accepts_image_input))) return
     const expected = { provider: model.provider, model: model.model, fallback_model: model.fallback_model ?? null }
     const composerArea = get<HTMLElement>('.composer-area')
     const previousTop = composerArea.getBoundingClientRect().top
@@ -459,7 +433,7 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
         showError('Wait for the current chat request to finish before logging out.')
         return
       }
-      if (user) await auth.logout()
+      await auth.logout()
       if (!disposed) onLogout()
     } catch {
       if (!disposed) showError('Unable to log out. Please try again.')
@@ -469,12 +443,11 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
   modelPicker.addEventListener('change', () => {
     if (!model || busy || uncertain || model.provider !== 'OpenAI' || !model.allowed_models?.includes(modelPicker.value)) return
     model = { ...model, model: modelPicker.value, fallback_model: null }
-    status.textContent = `Current selection: ${model.provider} / ${model.model}.`
+    status.textContent = ''
   }, { signal })
-  status.textContent = user ? TEXT.modelLoading : TEXT.signInRequired
-  if (!user) modelPicker.replaceChildren(new Option('Sign in to use chat', ''))
+  status.textContent = TEXT.modelLoading
   updateControls()
-  if (user) {
+  {
     void chat.model().then((result) => {
       if (disposed) return
       model = result
@@ -483,7 +456,7 @@ export function renderLanding(root: HTMLElement, user: User | null, onLogout: ()
         : result.model ? [result.model] : []
       modelPicker.replaceChildren(...choices.map((name) => new Option(name, name, false, name === result.model)))
       if (!choices.length) modelPicker.add(new Option('No model available', ''))
-      status.textContent = result.available ? `Current selection: ${result.provider} / ${result.model ?? 'model unspecified'}.` : TEXT.noModel
+      status.textContent = result.available && result.model ? '' : TEXT.noModel
       updateControls()
     }).catch(() => {
       if (!disposed) {

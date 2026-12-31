@@ -9,7 +9,7 @@ if (!root) throw new Error('Application root not found')
 
 let cleanup: (() => void) | undefined
 
-function showWorkspace(user: User | null): void {
+function showWorkspace(user: User): void {
   cleanup?.()
   cleanup = renderLanding(root!, user, showLogin)
   window.scrollTo(0, 0)
@@ -18,12 +18,17 @@ function showWorkspace(user: User | null): void {
 function showLogin(): void {
   cleanup?.()
   cleanup = undefined
-  renderLogin(root!, showWorkspace, () => showWorkspace(null))
+  renderLogin(root!, showWorkspace)
   window.scrollTo(0, 0)
 }
 
-root.textContent = TEXT.loading
-void auth.restore().then((user) => {
-  if (user) showWorkspace(user)
-  else showLogin()
-})
+const authAction = new URLSearchParams(window.location.search).get('auth_action')
+if (authAction === 'verify-email' || authAction === 'reset-password') {
+  showLogin()
+} else {
+  root.textContent = TEXT.loading
+  void auth.restore().then((user) => {
+    if (user) showWorkspace(user)
+    else showLogin()
+  })
+}
