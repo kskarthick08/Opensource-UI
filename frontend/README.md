@@ -31,7 +31,7 @@ Sign-in and account recovery require the backend. Use **Settings → LLM provide
 
 OpenAI, Claude (Anthropic), and Gemini are supported with user-supplied API keys and model IDs. An optional Vertex AI model is available to the configured development user. Model availability depends on your provider account.
 
-The chat interface uses authenticated, user-owned threads stored in PostgreSQL. Threads can be reopened, renamed and deleted; the sidebar currently lists only the 100 most recent threads and the interface displays up to 2,000 messages per thread. Provider calls are synchronous, not streamed, and may take longer than a few seconds. Model context is limited to recent completed turns. Attachments, tool-capable agent graphs and long-term memory are not implemented.
+The chat interface uses authenticated, user-owned threads stored in PostgreSQL. Threads can be reopened, renamed and deleted; the sidebar currently lists only the 100 most recent threads and the interface displays up to 2,000 messages per thread. The development-user Vertex option streams saved token events and provides a Stop control; other providers remain synchronous. Partial output remains in run events after cancellation. Model context is limited to recent completed turns. Response times depend on the provider. Attachments, tool-capable agent graphs and long-term memory are not implemented.
 
 Voice input uses the browser's speech-recognition API where available. The browser or its speech service may process microphone audio; consent is requested before recognition starts. Stop recording and review the transcript before sending it. Support, languages and privacy depend on the browser; real microphone operation has not yet been verified.
 
@@ -50,4 +50,4 @@ npm --prefix frontend run build
 node --test frontend/tests/format.test.mjs frontend/tests/speech.test.mjs frontend/tests/run-events.test.mjs
 ```
 
-The frontend tests use Node 24's built-in TypeScript support. `node frontend/tests/mock-chat-server.mjs` serves the built UI with a local in-memory mock for manual smoke testing; it is not a real backend. A lifecycle-event SSE parser and authenticated client are available for integration, but the chat UI does not yet consume them or stream model tokens.
+The frontend tests use Node 24's built-in TypeScript support. `node frontend/tests/mock-chat-server.mjs` serves the built UI with a local in-memory mock for manual smoke testing; it is not a real backend. Vertex streaming and cancellation were smoke-tested against the mock; browser-to-real-backend behavior and live Vertex streaming remain unverified.

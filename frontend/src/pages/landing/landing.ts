@@ -28,6 +28,8 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
   let threads: ThreadSummary[] = []
   let activeThread: ThreadSummary | null = null
   let pendingTurn: TurnInput | null = null
+  let streamCursor = -1
+  let streamText = ''
   let speech: SpeechController | null = null
 
   const get = <T extends Element>(selector: string): T => {
@@ -47,6 +49,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
   const status = get<HTMLElement>('[data-model-status]')
   const error = get<HTMLElement>('.chat-error')
   const generationStatus = get<HTMLElement>('[data-generation-status]')
+  const stopStream = get<HTMLButtonElement>('[data-stop-stream]')
   const dialog = get<HTMLDialogElement>('.llm-dialog')
   const settingsForm = get<HTMLFormElement>('[data-llm-form]')
   const providerInput = get<HTMLSelectElement>('#llm-provider')
@@ -119,6 +122,48 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
     modelsInput.value = current?.models.join('\n') ?? ''
     configured.textContent = current ? 'Configured. Leave the key blank to keep the existing key.' : 'Not configured.'
     deleteButton.disabled = settingsBusy || !current
+  }
+
+  async function followVertexStream(threadId: string, turn: TurnInput): Promise<void> {
+    let terminal = false
+    let reconnects = 0
+    while (!terminal && !disposed) {
+      try {
+        await threadApi.streamEvents(threadId, turn.run_id, (event) => {
+          if (event.type === 'token') {
+            if (typeof event.payload.text !== 'string') throw new Error('Invalid token event.')
+            const nextText = streamText + event.payload.text
+            if (nextText.length > 12000) throw new Error('Stream response exceeded its limit.')
+            const provisional = document.createElement('article')
+            provisional.className = 'message message--model'
+            provisional.setAttribute('aria-label', 'Partial response')
+            provisional.append(formatAssistantMessage(nextText))
+            renderMessages()
+            const submitted = document.createElement('article')
+            submitted.className = 'message message--user'
+            const prompt = document.createElement('p')
+            prompt.textContent = turn.content
+            submitted.append(prompt)
+            conversation.append(submitted, provisional)
+            streamText = nextText
+            conversation.hidden = false
+            chatPage.classList.add('chat-page--started')
+            conversation.scrollTop = conversation.scrollHeight
+          }
+          if (['completed', 'failed', 'cancelled', 'expired'].includes(event.type)) terminal = true
+          streamCursor = event.sequence
+        }, streamCursor, signal)
+        reconnects = 0
+        if (!terminal) {
+          const { run } = await threadApi.run(threadId, turn.run_id)
+          if (['completed', 'failed', 'cancelled'].includes(run.status)) terminal = true
+        }
+      } catch (failure) {
+        if (signal.aborted) throw failure
+        if (++reconnects > 3) throw failure
+        await new Promise((resolve) => window.setTimeout(resolve, 500 * reconnects))
+      }
+    }
   }
 
   async function refreshProviders(): Promise<void> {
@@ -313,6 +358,14 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
     }
   }, { signal })
 
+  stopStream.addEventListener('click', () => {
+    if (!activeThread || !pendingTurn || pendingTurn.provider !== 'vertex_dev') return
+    stopStream.disabled = true
+    void threadApi.cancelRun(activeThread.id, pendingTurn.run_id).catch(() => {
+      if (!disposed) showError('Unable to request cancellation. The run may still be active.')
+    }).finally(() => { if (!disposed) stopStream.disabled = false })
+  }, { signal })
+
   input.addEventListener('input', updateControls, { signal })
   picker.addEventListener('change', updateControls, { signal })
   input.addEventListener('keydown', (event) => {
@@ -352,7 +405,15 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
       const threadId = activeThread.id
       let result
       try {
-        result = await threadApi.turn(threadId, pendingTurn)
+        if (pendingTurn.provider === 'vertex_dev') {
+          await threadApi.startStream(threadId, pendingTurn)
+          stopStream.hidden = false
+          await followVertexStream(threadId, pendingTurn)
+          const status = await threadApi.run(threadId, pendingTurn.run_id)
+          result = { run: status.run, revision: activeThread.revision }
+        } else {
+          result = await threadApi.turn(threadId, pendingTurn)
+        }
       } catch (failure) {
         try {
           const status = await threadApi.run(threadId, pendingTurn.run_id)
@@ -373,10 +434,14 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
       }
       await loadThread(threadId)
       pendingTurn = null
+      streamCursor = -1
+      streamText = ''
       await refreshThreads().catch(() => sidebar.setThreadStatus('Unable to refresh chat history.'))
       if (result.run.status === 'completed') {
         conversationSelection = selection
         input.value = ''
+      } else if (result.run.status === 'cancelled') {
+        showError('Generation was stopped. Partial output is not shown in the conversation, but remains in run events. Your draft is retained.')
       } else {
         showError('The request failed or expired. Your draft is retained; review it before trying again.')
       }
@@ -389,6 +454,8 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
       if (!disposed) {
         generationStatus.hidden = true
         generationStatus.textContent = ''
+        stopStream.hidden = true
+        stopStream.disabled = false
         updateControls()
       }
     }
