@@ -5,5 +5,5 @@ if [[ ! -f "$root/.env" ]]; then
   printf 'No local .env found; nothing stopped.\n' >&2
   exit 1
 fi
-docker compose --project-directory "$root" --env-file "$root/.env" -f "$root/docker-compose.yml" down
-printf 'Containers stopped. PostgreSQL volume was preserved.\n'
+docker compose --project-directory "$root" --env-file "$root/.env" -f "$root/docker-compose.yml" stop
+printf 'Services stopped. Containers and the PostgreSQL volume were preserved.\n'

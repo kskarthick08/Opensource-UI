@@ -3,6 +3,7 @@ memory-bank/
 .graphify/
 .graphifyignore
 .axet-plugin/
+.local-run/
 
 # Dependencies and generated frontend output
 node_modules/
