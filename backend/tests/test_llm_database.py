@@ -267,7 +267,18 @@ class ProviderDatabaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 stream_store.append_chunk(thread_id, second.run_id, user["id"], "x" * 4097)
             self.assertTrue(stream_store.append_chunk(thread_id, second.run_id, user["id"], "partial"))
-            self.assertEqual(runs.cancel_run(thread_id, second.run_id, user)["run"]["status"], "cancelled")
+            cancelled = runs.cancel_run(thread_id, second.run_id, user)["run"]
+            self.assertEqual(cancelled["status"], "cancelled")
+            self.assertIsNotNone(cancelled["output_message_id"])
+            self.assertEqual(
+                runs.cancel_run(thread_id, second.run_id, user)["run"]["output_message_id"],
+                cancelled["output_message_id"],
+            )
+            saved = threads.list_messages(thread_id, after=-1, limit=100, user=user)
+            self.assertEqual(saved["revision"], 4)
+            self.assertEqual(saved["messages"][-1]["content"], "partial")
+            self.assertTrue(saved["messages"][-1]["stopped"])
+            self.assertEqual(sum(m["content"] == "partial" for m in saved["messages"]), 1)
             self.assertFalse(stream_store.append_chunk(thread_id, second.run_id, user["id"], "late"))
             self.assertFalse(stream_store.complete_stream(thread_id, second.run_id, user["id"]))
             self.assertFalse(stream_store.fail_stream(thread_id, second.run_id, user["id"]))
@@ -277,7 +288,7 @@ class ProviderDatabaseTests(unittest.TestCase):
             )
 
             third = runs.TurnRequest(
-                run_id=uuid4(), message_id=uuid4(), revision=3,
+                run_id=uuid4(), message_id=uuid4(), revision=4,
                 provider="vertex_dev", model="example", content="Expire",
             )
             runs.prepare_turn(thread_id, third, user)

@@ -1,5 +1,6 @@
 """User-owned persistent chat threads."""
 
+from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -60,13 +61,22 @@ def create_thread(body: CreateThread, user: dict = Depends(require_user)):
 def list_threads(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=100000),
+    q: Annotated[str, Query(max_length=200)] = "",
     user: dict = Depends(require_user),
 ):
+    query = q.strip()
     with pool.connection() as conn:
         rows = conn.execute(
-            """SELECT id, title, revision, created_at, updated_at FROM chat_threads
-               WHERE user_id = %s ORDER BY updated_at DESC, id DESC LIMIT %s OFFSET %s""",
-            (user["id"], limit, offset),
+            """SELECT t.id, t.title, t.revision, t.created_at, t.updated_at
+               FROM chat_threads t
+               WHERE t.user_id = %s AND (
+                   %s = '' OR strpos(lower(t.title), lower(%s)) > 0 OR EXISTS (
+                       SELECT 1 FROM chat_messages m
+                       WHERE m.thread_id = t.id AND strpos(lower(m.content), lower(%s)) > 0
+                   )
+               )
+               ORDER BY t.updated_at DESC, t.id DESC LIMIT %s OFFSET %s""",
+            (user["id"], query, query, query, limit, offset),
         ).fetchall()
     return {"threads": rows}
 
@@ -99,8 +109,14 @@ def list_messages(
         if not thread:
             raise HTTPException(404, "Thread not found.")
         rows = conn.execute(
-            """SELECT id, role, content, position, created_at FROM chat_messages
-               WHERE thread_id = %s AND position > %s ORDER BY position LIMIT %s""",
+            """SELECT m.id, m.role, m.content, m.position, m.created_at,
+                      EXISTS (
+                          SELECT 1 FROM chat_runs r
+                          WHERE r.thread_id = m.thread_id AND r.output_message_id = m.id
+                            AND r.status = 'cancelled'
+                      ) AS stopped
+               FROM chat_messages m
+               WHERE m.thread_id = %s AND m.position > %s ORDER BY m.position LIMIT %s""",
             (thread_id, after, limit),
         ).fetchall()
     return {"messages": rows, "revision": thread["revision"]}

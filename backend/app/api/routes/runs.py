@@ -113,10 +113,34 @@ def cancel_run(thread_id: UUID, run_id: UUID, user: dict = Depends(require_user)
         run = conn.execute(
             """UPDATE chat_runs SET status = 'cancelled', updated_at = now()
                WHERE thread_id = %s AND id = %s AND status IN ('queued', 'running')
-               RETURNING id""",
+               RETURNING id, created_session_id""",
             (thread_id, run_id),
         ).fetchone()
         if run:
+            partial = conn.execute(
+                """SELECT string_agg(payload->>'text', '' ORDER BY sequence) AS text
+                   FROM chat_run_events
+                   WHERE thread_id = %s AND run_id = %s AND event_type = 'token'""",
+                (thread_id, run_id),
+            ).fetchone()["text"]
+            if partial and partial.strip():
+                output_id = uuid4()
+                conn.execute(
+                    """INSERT INTO chat_messages
+                       (id, thread_id, created_session_id, role, content, position)
+                       SELECT %s, %s, %s, 'assistant', %s, COALESCE(MAX(position) + 1, 0)
+                       FROM chat_messages WHERE thread_id = %s""",
+                    (output_id, thread_id, run["created_session_id"], partial, thread_id),
+                )
+                conn.execute(
+                    "UPDATE chat_runs SET output_message_id = %s WHERE thread_id = %s AND id = %s",
+                    (output_id, thread_id, run_id),
+                )
+                conn.execute(
+                    """UPDATE chat_threads SET revision = revision + 1, updated_at = now()
+                       WHERE id = %s""",
+                    (thread_id,),
+                )
             conn.execute(
                 """INSERT INTO chat_run_events (thread_id, run_id, sequence, event_type)
                    SELECT %s, %s, COALESCE(MAX(sequence) + 1, 0), 'cancelled'

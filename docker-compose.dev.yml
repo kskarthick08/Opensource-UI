@@ -1,0 +1,55 @@
+# Local development override. Use:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# Vertex AI outside GCP: run `gcloud auth application-default login` once on the host, then point
+# GCLOUD_ADC_FILE at the file it created:
+#   Linux/macOS: ~/.config/gcloud/application_default_credentials.json
+#   Windows:     %APPDATA%\gcloud\application_default_credentials.json
+# On a GCP VM/GKE/Cloud Run you do NOT need this file: the attached service account is used automatically.
+
+x-adc-mount: &adc-mount ${GCLOUD_ADC_FILE:?set GCLOUD_ADC_FILE to your application_default_credentials.json}:/secrets/adc.json:ro
+
+x-adc-env: &adc-env
+  GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
+
+services:
+  api:
+    command: ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/backend/app"]
+    environment:
+      <<: *adc-env
+      APP_ENV: development
+      LOG_LEVEL: DEBUG
+    volumes:
+      - ./backend/app:/app/backend/app
+      - ./backend/sql:/app/backend/sql:ro
+      - *adc-mount
+    ports: ["8000:8000"]
+
+  worker:
+    environment:
+      <<: *adc-env
+      APP_ENV: development
+      LOG_LEVEL: DEBUG
+    volumes:
+      - ./backend/app:/app/backend/app
+      - *adc-mount
+
+  mcp-rag:
+    environment:
+      <<: *adc-env
+    volumes:
+      - *adc-mount
+
+  # `backend` is an internal network, and Docker does not publish ports for containers that are only on
+  # internal networks. Attach these to `edge` so the host ports below actually work. Dev only.
+  postgres:
+    networks: [backend, edge]
+    ports: ["5432:5432"]
+
+  minio:
+    networks: [backend, edge]
+    ports: ["${MINIO_API_PORT:-9100}:9000", "${MINIO_CONSOLE_PORT:-9101}:9001"]   # 9000 is often taken on dev machines
+
+  redis:
+    networks: [backend, edge]
+    ports: ["6379:6379"]

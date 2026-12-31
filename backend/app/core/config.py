@@ -1,68 +1,79 @@
-from functools import lru_cache
-from urllib.parse import urlparse
+"""Typed settings read from the environment (names match docker-compose.yml and .env.example)."""
+from __future__ import annotations
 
-from pydantic import Field, SecretStr, model_validator
+from functools import lru_cache
+
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
 
-    environment: str = "development"
-    database_url: SecretStr
-    jwt_secret: SecretStr
-    mfa_encryption_key: SecretStr
-    public_origin: str = "http://localhost:8080"
-    cookie_secure: bool = False
-    dev_skip_mfa: bool = False
-    bootstrap_dev_users: bool = False
-    vertex_dev_enabled: bool = False
-    dev_user_email: str = "user@localhost.test"
-    dev_user_password: SecretStr = SecretStr("")
-    dev_admin_email: str = "admin@localhost.test"
-    dev_admin_password: SecretStr = SecretStr("")
+    app_env: str = "development"
+    log_level: str = "INFO"
+    signup_enabled: bool = True
+
+    # Secrets: required, no defaults, so a misconfigured deployment fails at startup.
+    jwt_secret: str = Field(min_length=8)
+    fernet_key: str = Field(min_length=8)
+    tool_token_secret: str = Field(min_length=8)
+
+    # Postgres (psycopg 3, plain SQL)
+    database_url: str
+    checkpoint_dsn: str
+
+    redis_url: str = "redis://redis:6379/0"
+
+    minio_endpoint: str = "minio:9000"
+    minio_access_key: str = ""
+    minio_secret_key: str = ""
+    minio_bucket: str = "moa"
+    minio_secure: bool = False
+
+    # Voice services (doc 01 Flow F): OpenAI-compatible HTTP servers on the internal network.
+    stt_url: str = "http://stt:8000"
+    tts_url: str = "http://tts:8880"
+    stt_model: str = "Systran/faster-whisper-small"
+    tts_model: str = "kokoro"
+    tts_default_voice: str = "af_heart"
+
+    # Vertex AI via Application Default Credentials: no API key.
+    google_cloud_project: str = ""
+    google_cloud_location: str = "us-central1"
+    embedding_model: str = "text-embedding-005"  # 768-d, must match vector(768) in backend/sql
+
+    # Langfuse observability (self-hosted or cloud; leave placeholder values to disable)
+    langfuse_enabled: bool = False
+    langfuse_public_key: str = "pk-lf-placeholder"
+    langfuse_secret_key: str = "sk-lf-placeholder"
+    langfuse_host: str = "http://langfuse:3000"
+
+    # Email (SMTP; leave empty to disable email verification)
     smtp_host: str = ""
-    smtp_port: int = Field(default=587, ge=1, le=65535)
-    smtp_username: str = ""
-    smtp_password: SecretStr = SecretStr("")
-    smtp_from: str = ""
-    smtp_starttls: bool = True
-    access_minutes: int = Field(default=15, ge=1, le=60)
-    refresh_days: int = Field(default=7, ge=1, le=30)
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "noreply@moa.local"
+    app_base_url: str = "http://localhost"
 
-    @model_validator(mode="after")
-    def validate_security(self):
-        from cryptography.fernet import Fernet
+    # 4D Diligence: confidence gate threshold (0.0 = disabled, never trigger HITL)
+    discernment_confidence_threshold: float = 0.0
 
-        if self.environment not in {"development", "production"}:
-            raise ValueError("ENVIRONMENT must be development or production")
-        if len(self.jwt_secret.get_secret_value().encode()) < 32:
-            raise ValueError("JWT_SECRET must contain at least 32 bytes")
-        try:
-            Fernet(self.mfa_encryption_key.get_secret_value().encode())
-        except (ValueError, TypeError) as exc:
-            raise ValueError("MFA_ENCRYPTION_KEY must be a valid Fernet key") from exc
-        origin = urlparse(self.public_origin)
-        if origin.scheme not in {"http", "https"} or not origin.netloc or origin.path not in {"", "/"} or origin.query or origin.fragment or origin.username or origin.password:
-            raise ValueError("PUBLIC_ORIGIN must be an HTTP(S) origin")
-        self.public_origin = self.public_origin.rstrip("/")
-        if self.environment == "production":
-            if origin.scheme != "https" or not self.cookie_secure:
-                raise ValueError("Production requires HTTPS and secure cookies")
-            if self.dev_skip_mfa or self.bootstrap_dev_users or self.vertex_dev_enabled:
-                raise ValueError("Development shortcuts are forbidden in production")
-            if not self.smtp_host or not self.smtp_from or not self.smtp_starttls:
-                raise ValueError("Production requires SMTP with STARTTLS and a sender address")
-        if self.vertex_dev_enabled and not self.bootstrap_dev_users:
-            raise ValueError("Development Vertex access requires bootstrapped development users")
-        if self.bootstrap_dev_users:
-            if len(self.dev_user_password.get_secret_value()) < 12 or len(self.dev_admin_password.get_secret_value()) < 12:
-                raise ValueError("Development account passwords must have at least 12 characters")
-            if self.dev_user_email.lower() == self.dev_admin_email.lower():
-                raise ValueError("Development accounts must use distinct emails")
-        return self
+    # BigQuery (optional — for AML analytics persistence)
+    google_cloud_bigquery_dataset: str = ""
+
+    # AML pipeline settings
+    aml_investigation_model: str = "gemini-2.0-flash"
+    aml_drafting_model: str = "gemini-2.0-flash"
+    aml_orchestrator_model: str = "gemini-2.0-flash"
+    aml_validation_max_retries: int = 3
+
+    # Demo user (seeded on startup; leave empty in production)
+    demo_user_password: str = ""
 
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    """Load settings on first use, so importing this module never requires a full environment."""
+    return Settings()  # type: ignore[call-arg]  # values come from the environment

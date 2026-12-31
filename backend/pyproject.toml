@@ -1,23 +1,31 @@
 [project]
-name = "opensource-ui-backend"
+name = "moa-backend"
 version = "0.1.0"
-description = "Authentication service for Opensource UI"
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.12"
 dependencies = [
-  "fastapi>=0.115,<1",
-  "uvicorn[standard]>=0.30,<1",
-  "psycopg[binary,pool]>=3.2,<4",
-  "pwdlib[argon2]>=0.2,<1",
-  "PyJWT>=2.10,<3",
-  "pyotp>=2.9,<3",
-  "cryptography>=44,<47",
-  "pydantic-settings>=2.7,<3",
-  "email-validator>=2.2,<3",
-  "google-genai>=3.12.0,<4",
-  "langchain-core>=1.0,<2",
-  "langgraph>=1.0,<2",
-  "langgraph-checkpoint-postgres>=3.0,<4",
+  "fastapi>=0.115", "uvicorn[standard]>=0.32", "pydantic-settings>=2.6",
+  # Postgres: native psycopg 3 (async + pool). Plain SQL, no ORM. pgvector registers its psycopg adapter.
+  "psycopg[binary,pool]>=3.2", "pgvector>=0.3.6",
+  # Agents and LLM: Vertex AI via Application Default Credentials (no API key)
+  "langgraph>=0.2.60", "langgraph-checkpoint-postgres>=2.0",
+  "langchain-core>=0.3", "langchain-google-vertexai>=2.0", "google-auth>=2.35", "google-cloud-aiplatform>=1.70",
+  "langchain-mcp-adapters>=0.1", "fastmcp>=2.3", "mcp>=1.9,<2",
+  "redis>=5.2", "arq>=0.26", "minio>=7.2",
+  "pyjwt>=2.10", "argon2-cffi>=23.1", "cryptography>=43", "python-multipart>=0.0.17",
+  "httpx>=0.27", "orjson>=3.10", "structlog>=24.4",
+  # Phase-2 feature-parity (NTT_Data_Hackathon_27 parity)
+  # Langfuse observability (optional — gracefully disabled when not configured)
+  "langfuse>=2.0; extra == 'langfuse'",
+  "pillow>=10.4",  # re-encode uploaded images (strips EXIF and active content), doc 05 5.6
 ]
 
-[tool.uv]
-package = false
+[dependency-groups]
+ingest = ["docling>=2.10"]            # heavy: only installed in the worker image
+voice  = ["faster-whisper>=1.1"]      # only if STT runs in-process instead of a separate service
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]

@@ -1,98 +1,218 @@
+# MOA Chat. Topology: docs/01-system-architecture.md. Build contexts are the repo root.
+#
+# LLM + embeddings: Vertex AI via Application Default Credentials. On GCE/GKE/Cloud Run the attached
+# service account is used automatically (metadata server). No API key anywhere. The service account needs
+# roles/aiplatform.user. For local runs outside GCP, see docker-compose.dev.yml.
+
+x-gcp-env: &gcp-env
+  GOOGLE_GENAI_USE_VERTEXAI: "true"
+  GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:?set GOOGLE_CLOUD_PROJECT}
+  GOOGLE_CLOUD_LOCATION: ${GOOGLE_CLOUD_LOCATION:-us-central1}
+
+x-backend-env: &backend-env
+  <<: *gcp-env
+  APP_ENV: ${APP_ENV:-production}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  JWT_SECRET: ${JWT_SECRET:?}
+  FERNET_KEY: ${FERNET_KEY:?}
+  TOOL_TOKEN_SECRET: ${TOOL_TOKEN_SECRET:?}
+  DATABASE_URL: postgresql://${POSTGRES_USER:-moa}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-moa}
+  CHECKPOINT_DSN: postgresql://${POSTGRES_USER:-moa}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-moa}
+  REDIS_URL: redis://redis:6379/0
+  MINIO_ENDPOINT: minio:9000
+  MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?}
+  MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?}
+  MINIO_BUCKET: ${MINIO_BUCKET:-moa}
+  MINIO_SECURE: "false"
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-005}
+  SIGNUP_ENABLED: ${SIGNUP_ENABLED:-true}
+  STT_URL: http://stt:8000
+  TTS_URL: http://tts:8880
+  STT_MODEL: ${STT_MODEL:-Systran/faster-whisper-small}
+  TTS_DEFAULT_VOICE: ${TTS_DEFAULT_VOICE:-af_heart}
+
 services:
-  postgres:
-    image: postgres:17-alpine
+  nginx:
+    build: { context: ., dockerfile: docker/frontend.Dockerfile }   # builds the SPA, then serves it with Nginx
+    ports: ["80:80"]
+    depends_on: [api]
+    networks: [edge]
+    restart: unless-stopped
+
+  migrate:
+    build: { context: ., dockerfile: docker/backend.Dockerfile }
+    command: ["python", "-m", "app.db.migrate"]
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
-      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      MIGRATE_DSN: postgresql://${POSTGRES_USER:-moa}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-moa}
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [backend]
+    restart: "no"
+
+  api:
+    build: { context: ., dockerfile: docker/backend.Dockerfile }
+    environment:
+      <<: *backend-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      minio: { condition: service_started }
+    networks: [edge, backend, egress]          # egress: calls Vertex AI
+    stop_grace_period: 30s                      # lets active runs persist as aborted (doc 03, 3.10)
+    restart: unless-stopped
+
+  worker:
+    build: { context: ., dockerfile: docker/worker.Dockerfile }
+    environment:
+      <<: *backend-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      minio: { condition: service_started }
+    networks: [backend, egress]                 # egress: Vertex AI embeddings and title/memory LLM calls
+    restart: unless-stopped
+
+  # ---- built-in FastMCP servers (internal only, no published ports) -----------------------------------
+  mcp-web-search:
+    build:
+      context: .
+      dockerfile: docker/mcp.Dockerfile
+      args: { MCP_PACKAGE: moa-mcp-web-search, MCP_ENTRYPOINT: web-search-mcp, INSTALL_PLAYWRIGHT: "true" }
+    environment:
+      TOOL_TOKEN_SECRET: ${TOOL_TOKEN_SECRET:?}
+      SEARXNG_URL: http://searxng:8080
+    depends_on: [searxng]
+    networks: [backend, egress]                 # egress: fetches public web pages (SSRF-guarded)
+    restart: unless-stopped
+
+  mcp-rag:
+    build:
+      context: .
+      dockerfile: docker/mcp.Dockerfile
+      args: { MCP_PACKAGE: moa-mcp-rag, MCP_ENTRYPOINT: rag-mcp }
+    environment:
+      <<: *gcp-env
+      TOOL_TOKEN_SECRET: ${TOOL_TOKEN_SECRET:?}
+      DATABASE_URL: postgresql://moa_rag_ro:${RAG_DB_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-moa}   # read-only role
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-005}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [backend, egress]                 # egress: query embedding via Vertex AI
+    restart: unless-stopped
+
+  mcp-sandbox:
+    build:
+      context: .
+      dockerfile: docker/mcp.Dockerfile
+      args: { MCP_PACKAGE: moa-mcp-sandbox, MCP_ENTRYPOINT: sandbox-mcp }
+    environment:
+      TOOL_TOKEN_SECRET: ${TOOL_TOKEN_SECRET:?}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-moa-sandbox:latest}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?}
+      MINIO_BUCKET: ${MINIO_BUCKET:-moa}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-    networks: [data]
+      # SECURITY: docker.sock is root-equivalent on the host. Fine for a test VM; for production run this
+      # server on a separate host, use rootless Docker/gVisor, or switch to the E2B backend (doc 01, 1.3).
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [sandbox, backend]                # backend only to upload result files to MinIO
+    profiles: ["sandbox"]                       # enabled in roadmap phase 5: docker compose --profile sandbox up
+    restart: unless-stopped
+
+  # ---- voice (optional: docker compose --profile voice up). Without them /api/voice/* answers 503 and the rest works.
+  stt:
+    image: fedirz/faster-whisper-server:latest-cpu     # OpenAI-compatible /v1/audio/transcriptions
+    environment:
+      WHISPER__MODEL: ${STT_MODEL:-Systran/faster-whisper-small}
+    volumes:
+      - sttcache:/root/.cache/huggingface
+    networks: [backend, egress]                         # egress: first start downloads the model
+    profiles: ["voice"]
+    restart: unless-stopped
+
+  tts:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest      # OpenAI-compatible /v1/audio/speech
+    networks: [backend, egress]
+    profiles: ["voice"]
+    restart: unless-stopped
+
+  # Builds the image mcp-sandbox spawns per run: docker compose --profile build build sandbox-image
+  sandbox-image:
+    build: { context: ., dockerfile: docker/sandbox.Dockerfile }
+    image: moa-sandbox:latest
+    profiles: ["build"]
+    command: ["true"]
+
+  # ---- data and tools -------------------------------------------------------------------------------
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-moa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:-moa}
+      RAG_DB_PASSWORD: ${RAG_DB_PASSWORD:?}      # consumed by infra/postgres/init/01-roles.sh (first start only)
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-moa} -d ${POSTGRES_DB:-moa}"]
       interval: 5s
       timeout: 3s
       retries: 20
+    networks: [backend]
     restart: unless-stopped
 
-  mailpit:
-    image: axllent/mailpit:v1.22
-    ports:
-      - "127.0.0.1:8025:8025"
-    networks: [edge, mail]
-    restart: unless-stopped
-
-  backend:
-    build: ./backend
-    environment:
-      ENVIRONMENT: development
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?Set MFA_ENCRYPTION_KEY in .env}
-      PUBLIC_ORIGIN: http://localhost:8080
-      COOKIE_SECURE: "false"
-      DEV_SKIP_MFA: "true"
-      BOOTSTRAP_DEV_USERS: "true"
-      DEV_USER_EMAIL: ${DEV_USER_EMAIL:?Set DEV_USER_EMAIL in .env}
-      DEV_USER_PASSWORD: ${DEV_USER_PASSWORD:?Set DEV_USER_PASSWORD in .env}
-      DEV_ADMIN_EMAIL: ${DEV_ADMIN_EMAIL:?Set DEV_ADMIN_EMAIL in .env}
-      DEV_ADMIN_PASSWORD: ${DEV_ADMIN_PASSWORD:?Set DEV_ADMIN_PASSWORD in .env}
-      SMTP_HOST: mailpit
-      SMTP_PORT: "1025"
-      SMTP_FROM: no-reply@example.com
-      SMTP_STARTTLS: "false"
-    networks: [api, data, mail, llm-egress]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 15s
-    restart: unless-stopped
-
-  frontend:
-    build: ./frontend
-    networks: [web]
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-    restart: unless-stopped
-
-  nginx:
-    image: nginx:1.27-alpine
-    ports:
-      - "127.0.0.1:8080:8080"
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
     volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-    networks: [edge, web, api]
-    depends_on:
-      frontend:
-        condition: service_healthy
-      backend:
-        condition: service_healthy
+      - redisdata:/data
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
-      timeout: 5s
-      retries: 12
+      timeout: 3s
+      retries: 20
+    networks: [backend]
     restart: unless-stopped
 
+  # The official minio/minio and minio/mc images are no longer published on Docker Hub (and quay.io needs a
+  # login), so this uses the Bitnami legacy build, which also creates the bucket itself (MINIO_DEFAULT_BUCKETS).
+  # Override MINIO_IMAGE to use another S3-compatible image; its data path and bucket creation may differ.
+  minio:
+    image: ${MINIO_IMAGE:-bitnamilegacy/minio:2025.7.23-debian-12-r3}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+      MINIO_DEFAULT_BUCKETS: ${MINIO_BUCKET:-moa}
+    volumes:
+      - miniodata:/bitnami/minio/data
+    networks: [backend]
+    restart: unless-stopped
+
+  searxng:
+    image: searxng/searxng:latest
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?}
+    volumes:
+      - ./infra/searxng:/etc/searxng
+    networks: [backend, egress]                 # egress: queries upstream search engines. Never publish this port.
+    restart: unless-stopped
+
+# edge:    nginx <-> api (the only network with a published port, via nginx)
+# backend: internal only (no route out): api, worker, MCP servers, postgres, redis, minio, searxng
+# egress:  outbound internet: api/worker (Vertex AI), mcp-web-search, mcp-rag (query embedding), searxng
+# sandbox: api-adjacent network for mcp-sandbox; spawned run containers use --network none
 networks:
-  edge:
-  web:
+  edge: {}
+  backend:
     internal: true
-  api:
+  egress: {}
+  sandbox:
     internal: true
-  data:
-    internal: true
-  mail:
-    internal: true
-  llm-egress:
 
 volumes:
-  postgres_data:
+  pgdata:
+  redisdata:
+  miniodata:
+  sttcache:
