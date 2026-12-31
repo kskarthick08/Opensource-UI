@@ -30,6 +30,8 @@ export const API_PATHS = {
     discoverModels: '/chat/model/discover',
     threads: '/chat/threads',
     thread: (id: string) => `/chat/threads/${segment(id)}`,
+    messages: (id: string) => `/chat/threads/${segment(id)}/messages`,
+    run: (id: string, runId: string) => `/chat/threads/${segment(id)}/runs/${segment(runId)}`,
     turns: (id: string) => `/chat/threads/${segment(id)}/turns`,
     stream: (id: string) => `/chat/threads/${segment(id)}/stream`,
   },

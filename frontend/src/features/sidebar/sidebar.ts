@@ -13,6 +13,7 @@ export interface SidebarOptions {
   onNewChat: () => void
   onSelectThread: (id: string) => void
   onRename: () => void
+  onDeleteThread: () => void
   onLogout: () => void
   onPasswordChanged: () => void
   onFocusPrompt: () => void
@@ -21,6 +22,7 @@ export interface SidebarOptions {
 
 export interface SidebarController {
   renderThreads: (threads: ThreadSummary[], activeId?: string) => void
+  setThreadStatus: (message: string) => void
   setBusy: (busy: boolean) => void
 }
 
@@ -43,8 +45,10 @@ export function mountSidebar(host: HTMLElement, options: SidebarOptions): Sideba
   const themeButton = get<HTMLButtonElement>('[data-action="theme"]')
   const themeOptions = get<HTMLElement>('.theme-options')
   const rename = get<HTMLButtonElement>('[data-action="rename"]')
+  const deleteThread = get<HTMLButtonElement>('[data-action="delete-thread"]')
   const newChat = get<HTMLButtonElement>('.new-chat')
   const threadList = get<HTMLElement>('[data-threads]')
+  const threadStatus = get<HTMLElement>('[data-thread-status]')
   const media = window.matchMedia('(prefers-color-scheme: dark)')
   let busy = false
   let closeTimer: number | undefined
@@ -230,18 +234,21 @@ export function mountSidebar(host: HTMLElement, options: SidebarOptions): Sideba
   signal.addEventListener('abort', () => window.clearTimeout(closeTimer), { once: true })
   newChat.addEventListener('click', options.onNewChat, { signal })
   rename.addEventListener('click', options.onRename, { signal })
+  deleteThread.addEventListener('click', options.onDeleteThread, { signal })
   get<HTMLButtonElement>('[data-action="logout"]').addEventListener('click', options.onLogout, { signal })
 
   function setBusy(value: boolean): void {
     busy = value
     newChat.disabled = value
     rename.disabled = value
+    deleteThread.disabled = value
     threadList.querySelectorAll<HTMLButtonElement>('button').forEach((button) => { button.disabled = value })
   }
 
   return {
     renderThreads(threads, activeId) {
       rename.hidden = !activeId
+      deleteThread.hidden = !activeId
       threadList.replaceChildren()
       for (const item of threads) {
         const button = document.createElement('button')
@@ -254,6 +261,10 @@ export function mountSidebar(host: HTMLElement, options: SidebarOptions): Sideba
         button.addEventListener('click', () => options.onSelectThread(item.id), { signal })
         threadList.append(button)
       }
+    },
+    setThreadStatus(message) {
+      threadStatus.textContent = message
+      threadStatus.hidden = !message
     },
     setBusy,
   }

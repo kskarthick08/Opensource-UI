@@ -11,7 +11,7 @@
   </div>
   <div class="sidebar-chats">
     <button class="new-chat" type="button" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6"></path><path d="m10 14 1-.2 8-8a1.4 1.4 0 0 0-2-2l-8 8L8.8 14z"></path></svg><span class="sidebar-text">New chat</span></button>
-    <nav class="chat-history-list sidebar-text" aria-label="Chat history"><p>Chat history unavailable</p><button type="button" class="thread" data-action="rename" hidden>Rename current chat</button><div data-threads></div></nav>
+    <nav class="chat-history-list sidebar-text" aria-label="Chat history"><p data-thread-status role="status">Loading chats…</p><button type="button" class="thread" data-action="rename" hidden>Rename current chat</button><button type="button" class="thread" data-action="delete-thread" hidden>Delete current chat</button><div data-threads></div></nav>
   </div>
   <div class="sidebar-profile">
     <div class="profile-menu" id="profile-menu" hidden>

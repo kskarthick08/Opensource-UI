@@ -1,7 +1,9 @@
 import template from './landing.html?raw'
 import { mountSidebar } from '../../features/sidebar/sidebar'
+import { formatAssistantMessage } from '../../features/chat/format'
 import { UI } from '../../config/constants'
-import { auth, llm, type GenerationProvider, type LlmMessage, type Provider, type ProviderConfig, type User } from '../../services/api'
+import { ApiError, auth, llm, type GenerationProvider, type LlmMessage, type Provider, type ProviderConfig, type ThreadSummary, type User } from '../../services/api'
+import { threadApi, type TurnInput } from '../../services/thread-api'
 import './landing.css'
 
 const providerNames: Record<GenerationProvider, string> = {
@@ -22,6 +24,9 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
   let conversationSelection = ''
   let providers: ProviderConfig[] = []
   let messages: LlmMessage[] = []
+  let threads: ThreadSummary[] = []
+  let activeThread: ThreadSummary | null = null
+  let pendingTurn: TurnInput | null = null
 
   const get = <T extends Element>(selector: string): T => {
     const element = root.querySelector<T>(selector)
@@ -39,6 +44,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
   const picker = get<HTMLSelectElement>('#chat-model')
   const status = get<HTMLElement>('[data-model-status]')
   const error = get<HTMLElement>('.chat-error')
+  const generationStatus = get<HTMLElement>('[data-generation-status]')
   const dialog = get<HTMLDialogElement>('.llm-dialog')
   const settingsForm = get<HTMLFormElement>('[data-llm-form]')
   const providerInput = get<HTMLSelectElement>('#llm-provider')
@@ -60,9 +66,10 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
   }
 
   function updateControls(): void {
-    send.disabled = busy || !picker.value || !input.value.trim()
-    input.disabled = busy
-    picker.disabled = busy || picker.options.length === 0 || !picker.value
+    send.disabled = busy || (!pendingTurn && (!picker.value || !input.value.trim()))
+    input.disabled = busy || pendingTurn !== null
+    picker.disabled = busy || pendingTurn !== null || picker.options.length === 0 || !picker.value
+    send.setAttribute('aria-label', pendingTurn ? 'Check or retry pending request' : 'Send message')
     sidebar.setBusy(busy)
   }
 
@@ -78,9 +85,13 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
     for (const message of messages) {
       const article = document.createElement('article')
       article.className = `message message--${message.role === 'assistant' ? 'model' : 'user'}`
-      const text = document.createElement('p')
-      text.textContent = message.content
-      article.append(text)
+      if (message.role === 'assistant') {
+        article.append(formatAssistantMessage(message.content))
+      } else {
+        const text = document.createElement('p')
+        text.textContent = message.content
+        article.append(text)
+      }
       conversation.append(article)
     }
     conversation.scrollTop = conversation.scrollHeight
@@ -115,23 +126,100 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
     renderPicker()
   }
 
+  async function refreshThreads(): Promise<void> {
+    const response = await threadApi.list(100)
+    if (disposed) return
+    threads = response.threads
+    sidebar.renderThreads(threads, activeThread?.id)
+    sidebar.setThreadStatus(threads.length === 100 ? 'Showing the 100 most recent chats.' : threads.length ? '' : 'No saved chats yet.')
+  }
+
+  async function loadThread(id: string): Promise<void> {
+    const thread = await threadApi.get(id)
+    const loaded: LlmMessage[] = []
+    let after = -1
+    let revision = thread.revision
+    for (let pageNumber = 0; pageNumber < 10; pageNumber++) {
+      const page = await threadApi.messages(id, after, 200)
+      revision = page.revision
+      loaded.push(...page.messages.map(({ role, content }) => ({ role, content })))
+      if (page.messages.length < 200) break
+      after = page.messages[page.messages.length - 1].position
+      if (pageNumber === 9) {
+        const next = await threadApi.messages(id, after, 1)
+        if (next.messages.length) throw new Error('This chat is too long to display. Message pagination is required.')
+      }
+    }
+    if (disposed) return
+    activeThread = { ...thread, revision }
+    messages = loaded
+    conversationSelection = ''
+    sidebar.renderThreads(threads, activeThread.id)
+    renderMessages()
+    showChat()
+  }
+
   const sidebar = mountSidebar(get<HTMLElement>('[data-sidebar]'), {
     user,
     signal,
     onNewChat: () => {
       if (busy) return
-      if ((messages.length || input.value.trim()) && !window.confirm('Start a new chat and discard this unsaved conversation?')) return
+      if (pendingTurn) { showError('Resolve the pending run before switching chats.'); return }
+      if (input.value.trim() && !window.confirm('Discard the unsent draft?')) return
+      activeThread = null
       messages = []
       conversationSelection = ''
       input.value = ''
       showError('')
+      sidebar.renderThreads(threads)
       renderMessages()
       updateControls()
       showChat()
       input.focus()
     },
-    onSelectThread: () => {},
-    onRename: () => {},
+    onSelectThread: (id) => {
+      if (busy || id === activeThread?.id) return
+      if (pendingTurn) { showError('Resolve the pending run before switching chats.'); return }
+      if (input.value.trim() && !window.confirm('Discard the unsent draft?')) return
+      busy = true
+      updateControls()
+      void loadThread(id).then(() => { input.value = ''; showError('') })
+        .catch((failure: unknown) => showError(failure instanceof Error ? failure.message : 'Unable to load chat.'))
+        .finally(() => { busy = false; if (!disposed) updateControls() })
+    },
+    onRename: () => {
+      if (busy || !activeThread) return
+      if (pendingTurn) { showError('Resolve the pending run before renaming this chat.'); return }
+      const title = window.prompt('Rename chat', activeThread.title)?.trim()
+      if (!title || title === activeThread.title) return
+      busy = true
+      updateControls()
+      void threadApi.rename(activeThread.id, title, activeThread.revision)
+        .then((updated) => { activeThread = updated; return refreshThreads() })
+        .catch((failure: unknown) => showError(failure instanceof Error ? failure.message : 'Unable to rename chat.'))
+        .finally(() => { busy = false; if (!disposed) updateControls() })
+    },
+    onDeleteThread: () => {
+      if (busy || !activeThread) return
+      if (pendingTurn) { showError('Resolve the pending run before deleting this chat.'); return }
+      if (!window.confirm('Permanently delete this chat and its saved messages?')) return
+      const id = activeThread.id
+      busy = true
+      updateControls()
+      void threadApi.remove(id).then(async () => {
+        if (disposed) return
+        activeThread = null
+        messages = []
+        conversationSelection = ''
+        input.value = ''
+        renderMessages()
+        sidebar.renderThreads(threads.filter((thread) => thread.id !== id))
+        await refreshThreads()
+        showError('')
+      }).catch((failure: unknown) => {
+        if (!disposed) showError(failure instanceof Error ? failure.message : 'Unable to delete chat.')
+      }).finally(() => { busy = false; if (!disposed) updateControls() })
+    },
     onLogout: () => {
       if (busy) return
       void auth.logout().then(() => { if (!disposed) onLogout() }).catch(() => showError('Unable to log out.'))
@@ -225,34 +313,79 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
   composer.addEventListener('submit', async (event) => {
     event.preventDefault()
     const text = input.value.trim()
-    if (busy || !text || !picker.value) return
-    const selection = picker.value
-    if (messages.length && conversationSelection && selection !== conversationSelection &&
-        !window.confirm('The current conversation will be sent to the selected model and provider. Continue?')) return
-    const [provider, model] = JSON.parse(selection) as [GenerationProvider, string]
-    const next: LlmMessage[] = [...messages, { role: 'user', content: text }]
-    if (next.length > 30 || next.reduce((total, message) => total + message.content.length, 0) > 60000) {
-      showError('Conversation limit reached. Start a new chat.')
-      return
-    }
+    if (busy || (!pendingTurn && (!text || !picker.value))) return
+    const selection = pendingTurn ? JSON.stringify([pendingTurn.provider, pendingTurn.model]) : picker.value
+    if (!pendingTurn && messages.length && selection !== conversationSelection &&
+        !window.confirm('Recent conversation history will be sent to the selected model and provider. Continue?')) return
     busy = true
     updateControls()
     showError('')
+    generationStatus.textContent = 'Waiting for the model response…'
+    generationStatus.hidden = false
     try {
-      const result = await llm.generate(provider, model, next)
+      if (!activeThread) {
+        activeThread = await threadApi.create()
+        await refreshThreads().catch(() => sidebar.setThreadStatus('Unable to refresh chat history.'))
+      }
+      if (!pendingTurn) {
+        const [provider, model] = JSON.parse(selection) as [GenerationProvider, string]
+        pendingTurn = {
+          run_id: crypto.randomUUID(),
+          message_id: crypto.randomUUID(),
+          revision: activeThread.revision,
+          provider,
+          model,
+          content: text,
+        }
+      }
+      const threadId = activeThread.id
+      let result
+      try {
+        result = await threadApi.turn(threadId, pendingTurn)
+      } catch (failure) {
+        try {
+          const status = await threadApi.run(threadId, pendingTurn.run_id)
+          result = { run: status.run, revision: activeThread.revision }
+        } catch (lookupFailure) {
+          if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500 &&
+              failure.status !== 408 && lookupFailure instanceof ApiError && lookupFailure.status === 404) {
+            pendingTurn = null
+            await loadThread(threadId)
+          }
+          throw failure
+        }
+      }
       if (disposed) return
-      messages = [...next, { role: 'assistant', content: result.text }]
-      conversationSelection = selection
-      input.value = ''
-      renderMessages()
+      if (result.run.status === 'running' || result.run.status === 'queued') {
+        showError('The request is still running. Press Send to check its status.')
+        return
+      }
+      await loadThread(threadId)
+      pendingTurn = null
+      await refreshThreads().catch(() => sidebar.setThreadStatus('Unable to refresh chat history.'))
+      if (result.run.status === 'completed') {
+        conversationSelection = selection
+        input.value = ''
+      } else {
+        showError('The request failed or expired. Your draft is retained; review it before trying again.')
+      }
     } catch (failure) {
-      if (!disposed) showError(failure instanceof Error ? failure.message : 'Unable to generate a response.')
+      if (!disposed) showError(pendingTurn
+        ? 'The request outcome is unknown. Press Send to check or safely retry the same run.'
+        : failure instanceof Error ? failure.message : 'Unable to start the chat.')
     } finally {
       busy = false
-      if (!disposed) updateControls()
+      if (!disposed) {
+        generationStatus.hidden = true
+        generationStatus.textContent = ''
+        updateControls()
+      }
     }
   }, { signal })
 
+  void refreshThreads().catch(() => {
+    if (!disposed) sidebar.setThreadStatus('Unable to load chat history.')
+  })
   status.textContent = 'Loading models…'
   void refreshProviders().catch(() => {
     if (!disposed) { status.textContent = 'Unable to load provider settings.'; updateControls() }

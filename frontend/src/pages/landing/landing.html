@@ -25,6 +25,7 @@
         <div class="conversation" aria-label="Conversation" aria-live="polite" hidden></div>
         <div class="composer-area">
           <p class="chat-error" role="alert" hidden></p>
+          <p class="chat-local-status" data-generation-status role="status" aria-live="polite" hidden></p>
           <div class="composer-shell">
             <form class="chat-composer">
               <label class="sr-only" for="chat-message">Your message</label>
@@ -32,7 +33,7 @@
               <button class="send-button" type="submit" aria-label="Send message" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
             </form>
           </div>
-          <p class="chat-hint">Responses may be inaccurate. Messages are sent to the selected AI provider. This conversation is not saved and will be lost when you leave or reload.</p>
+          <p class="chat-hint">Responses may be inaccurate. Messages are sent to the selected AI provider and saved in your chat history.</p>
         </div>
       </div>
     </section>

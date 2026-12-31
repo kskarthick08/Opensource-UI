@@ -29,7 +29,9 @@ Sign-in and account recovery require the backend. Use **Settings → LLM provide
 
 ## Models and conversations
 
-OpenAI, Claude (Anthropic), and Gemini are supported with user-supplied API keys and model IDs. Model availability depends on your provider account. The current text conversation is held in the browser session and is lost on reload, logout, or a new chat. Persistent history, streaming and attachments are not implemented.
+OpenAI, Claude (Anthropic), and Gemini are supported with user-supplied API keys and model IDs. An optional Vertex AI model is available to the configured development user. Model availability depends on your provider account.
+
+The chat interface uses authenticated, user-owned threads stored in PostgreSQL. Threads can be reopened, renamed and deleted; the sidebar currently lists only the 100 most recent threads and the interface displays up to 2,000 messages per thread. Provider calls are synchronous, not streamed, and may take longer than a few seconds. Model context is limited to recent completed turns. Attachment and voice input, agent graphs and long-term memory are not implemented.
 
 ## Structure
 
@@ -43,4 +45,7 @@ Run a TypeScript check and production build with:
 
 ```sh
 npm --prefix frontend run build
+node --test frontend/tests/format.test.mjs
 ```
+
+The formatter tests use Node 24's built-in TypeScript support. `node frontend/tests/mock-chat-server.mjs` serves the built UI with a local in-memory mock for manual smoke testing; it is not a real backend.

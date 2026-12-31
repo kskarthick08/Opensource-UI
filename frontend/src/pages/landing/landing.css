@@ -168,6 +168,14 @@ html[data-theme="dark"] .welcome-page {
 .message { display: flex; flex-direction: column; align-items: flex-start; margin: 0 0 24px; }
 .message--user { align-items: flex-end; }
 .message p { max-width: 85%; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.65; }
+.message--model { display: block; overflow-wrap: anywhere; line-height: 1.65; }
+.message--model p { max-width: 100%; margin: 0 0 .75em; white-space: normal; }
+.message--model > :last-child { margin-bottom: 0; }
+.message--model pre { max-width: 100%; overflow-x: auto; padding: 12px; border-radius: 8px; background: var(--surface); }
+.message--model pre code { white-space: pre; }
+.message--model table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.message--model th, .message--model td { padding: 6px 10px; border: 1px solid var(--border); }
+.message--model a { color: var(--primary); }
 .message--user p { padding: 10px 16px; border-radius: 20px; color: var(--heading); background: rgba(0, 91, 168, .1); }
 html[data-theme="dark"] .message--user p { background: #28465f; }
 .message-actions { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
