@@ -5,9 +5,9 @@
       <div class="model-picker">
         <label for="chat-model">Model</label>
         <select id="chat-model" disabled aria-describedby="model-selection-help">
-          <option>Loading model…</option>
+          <option value="">Loading models…</option>
         </select>
-        <span id="model-selection-help" class="sr-only">Models are provided by the server. Selection is available when multiple models are allowed.</span>
+        <span id="model-selection-help" class="sr-only">Select a model configured in Settings, LLM providers.</span>
       </div>
       <p class="model-status" data-model-status role="status"></p>
     </header>
@@ -25,29 +25,37 @@
         <div class="conversation" aria-label="Conversation" aria-live="polite" hidden></div>
         <div class="composer-area">
           <p class="chat-error" role="alert" hidden></p>
-          <button type="button" data-action="reload" hidden>Reload chat</button>
-          <button type="button" data-action="stop" hidden>Stop receiving response</button>
           <div class="composer-shell">
-            <div class="attachment-menu" id="attachment-menu" hidden>
-              <button type="button" data-action="attach-image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8" cy="9" r="1.5"></circle><path d="m4 18 5-5 3 3 3-4 5 6"></path></svg><span>Upload image</span></button>
-              <button type="button" data-action="documents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v5h4M9 12h6M9 16h6"></path></svg><span>Manage documents</span></button>
-            </div>
-            <div class="attachment-preview" hidden>
-              <span data-image-status role="status"></span>
-              <button type="button" data-action="remove-image" aria-label="Remove image">×</button>
-            </div>
             <form class="chat-composer">
-              <button class="attachment-toggle" type="button" aria-label="Add attachment" aria-expanded="false" aria-controls="attachment-menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M12 4v16M4 12h16"></path></svg></button>
               <label class="sr-only" for="chat-message">Your message</label>
               <textarea id="chat-message" rows="1" placeholder="Ask anything..."></textarea>
               <button class="send-button" type="submit" aria-label="Send message" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
             </form>
-            <input class="sr-only" type="file" data-image accept="image/jpeg,image/png,image/webp" tabindex="-1" aria-label="Choose image" disabled>
           </div>
-          <p class="chat-hint">Responses may be inaccurate. Chats are saved to your account and sent to the configured AI provider. Images are sent only for this turn.</p>
-          <div data-chat-tools></div>
+          <p class="chat-hint">Responses may be inaccurate. Messages are sent to the selected AI provider. This conversation is not saved and will be lost when you leave or reload.</p>
         </div>
       </div>
     </section>
   </main>
+  <dialog class="workspace-dialog llm-dialog" aria-labelledby="llm-title">
+    <h2 id="llm-title">LLM providers</h2>
+    <p>Configure a provider and one or more model IDs. Your saved API key is never displayed.</p>
+    <form data-llm-form>
+      <label for="llm-provider">Provider</label>
+      <select id="llm-provider">
+        <option value="openai">OpenAI</option>
+        <option value="anthropic">Claude (Anthropic)</option>
+        <option value="gemini">Gemini (Google)</option>
+      </select>
+      <p data-llm-configured role="status"></p>
+      <label for="llm-key">API key</label>
+      <input id="llm-key" type="password" autocomplete="off" maxlength="4096" placeholder="Enter a key to add or replace">
+      <label for="llm-models">Model IDs (one per line)</label>
+      <textarea id="llm-models" rows="4" required></textarea>
+      <p data-llm-status role="status"></p>
+      <button type="submit">Save provider</button>
+      <button type="button" data-llm-delete>Delete provider</button>
+    </form>
+    <button type="button" data-llm-close>Close</button>
+  </dialog>
 </div>

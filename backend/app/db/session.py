@@ -20,10 +20,11 @@ pool = ConnectionPool(
 
 def initialize() -> None:
     pool.open(wait=True)
-    schema = (Path(__file__).resolve().parents[2] / "migrations" / "001_initial.sql").read_text(encoding="utf-8")
+    migrations = Path(__file__).resolve().parents[2] / "migrations"
     with pool.connection() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(412689173)")
-        conn.execute(schema)
+        for name in ("001_initial.sql", "002_llm_providers.sql"):
+            conn.execute((migrations / name).read_text(encoding="utf-8"))
         if settings.bootstrap_dev_users:
             accounts = (
                 (settings.dev_user_email, settings.dev_user_password.get_secret_value(), "Development User", "user"),

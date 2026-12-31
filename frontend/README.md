@@ -25,20 +25,17 @@ The workspace requires a successful login or restored session. The new authentic
 - `vite.config.ts` proxies development requests under `/api` to the backend. The default target is `http://localhost:8000`; override it with `DEV_API_PROXY_TARGET` in `frontend/.env.local`. It must be an HTTP(S) origin without a path or credentials.
 - For production, configure the web server to route `/api` to the backend using the same origin.
 
-Sign-in and account recovery require the authentication backend. The new backend does not implement the chat, model, document, or memory APIs; those features remain unavailable without a compatible service. No backend credentials or API keys should be placed in frontend configuration.
+Sign-in and account recovery require the backend. Use **Settings → LLM providers** to save a provider API key and one or more model IDs for your account, then select a configured model in the workspace. Keys are not returned to the browser after saving. Requests send the current conversation to the selected provider; provider charges may apply. No backend credentials or API keys should be placed in frontend configuration.
 
-## Models and attachments
+## Models and conversations
 
-The model selector uses the server's configured model. When the server returns multiple allowed OpenAI models, users can select one for subsequent turns. Gemini and Vertex models remain server-configured.
-
-The composer offers image selection only when the authenticated backend model supports streaming image input. The document option opens the existing document-indexing form; it can populate the form from a `.txt` file, and sends the text only after **Index document** is selected. PDF, DOCX, and arbitrary file attachments are not currently supported.
+OpenAI, Claude (Anthropic), and Gemini are supported with user-supplied API keys and model IDs. Model availability depends on your provider account. The current text conversation is held in the browser session and is lost on reload, logout, or a new chat. Persistent history, streaming and attachments are not implemented.
 
 ## Structure
 
 - `src/pages/login/` — login markup, TypeScript and styles.
 - `src/pages/landing/` — welcome and chat workspace.
 - `src/features/sidebar/` — sidebar markup, styles, navigation, theme and shortcuts.
-- `src/features/chat-tools/` — document and memory controls.
 - `src/assets/` — reference visual assets.
 - `src/main.ts` — application entry point and page navigation.
 

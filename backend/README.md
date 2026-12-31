@@ -1,6 +1,6 @@
 # Authentication backend — development draft
 
-**Do not deploy this implementation to production.** Authentication, migrations, and container startup have not been verified end to end. Review the security design and database migration before running against any valuable data.
+**Do not deploy this implementation to production.** The authentication and provider integrations require further security and end-to-end review. Review the database migrations and back up data before starting against an existing database.
 
 ## Local development
 
@@ -42,7 +42,7 @@ The host and full Docker modes have **different databases**; data and accounts a
 
 Both configurations explicitly skip MFA, use HTTP, and are for local development only. They are **not production deployment configurations**.
 
-Starting the backend automatically runs the draft `migrations/001_initial.sql` and may create development accounts. Review the schema and back up data before starting it against an existing database. There is no migration version tracking or automatic rollback.
+Starting the backend automatically applies the draft `migrations/001_initial.sql` and `002_llm_providers.sql` and may create development accounts. Review the schema and back up data before starting it against an existing database. There is no migration version tracking or automatic rollback.
 
 ## Authentication design
 
@@ -50,11 +50,17 @@ The draft uses Argon2 password hashing, short-lived signed access JWTs held in f
 
 Production additionally needs a separately configured HTTPS gateway, secure cookies, strong independent JWT and MFA encryption keys, a protected PostgreSQL service, and SMTP with STARTTLS. `ENVIRONMENT=production` rejects development MFA bypass and development-account bootstrapping. The supplied Compose stack hardcodes development mode; do not expose it publicly or reuse its credentials.
 
+## LLM providers
+
+Each authenticated user can configure OpenAI, Claude (Anthropic), or Gemini in **Settings → LLM providers**, including their API key and model IDs. The API never returns saved keys. Keys are encrypted at rest with a key derived from `MFA_ENCRYPTION_KEY`, and are bound to the user and provider. Keep that master key backed up separately and restrict access to it: changing or losing it makes saved provider keys unreadable, and compromise of it and the database exposes those keys. Key rotation is not implemented.
+
+Generation sends the current text conversation to the selected provider over HTTPS. Model access, provider charges and data handling depend on the provider account. No real-provider interoperability test has been performed. Chat history is held only in the browser session; it is not persisted.
+
 ## Known limitations before deployment
 
 - Obtain independent security review and exercise registration, enrollment, login, token refresh, logout, password changes, resets, session revocation, replay and concurrent requests.
 - Define MFA recovery, backup codes, account lifecycle, verified ownership during enrollment, audit logging, rate-limit cleanup, and key rotation. The audit table is not yet populated. Refresh-token reuse detection is not implemented.
 - The backend's IP rate limit sees the reverse proxy as its peer in the supplied stack; this is a shared limit, not reliable per-client identification. Design a trusted-proxy boundary for the production topology.
 - Verification and reset mail delivery is synchronous and has no durable queue or retry mechanism. A verification resend endpoint exists.
-- The existing frontend expects chat, model, document and memory APIs. This authentication backend does not implement them; login does not provide chat history or model responses.
-- Python runtime import and PostgreSQL integration have not been checked on this machine: Device Guard blocked the local Python executable. Follow your organization's approved process for an authorized Python runtime and validation environment.
+- Persistent chat history, streaming and attachments are not implemented. The LLM adapters require configured provider credentials and have not been validated with live provider accounts.
+- Windows Device Guard blocked the local Python executable, so host-mode startup remains unverified. The provider settings and HTTP authorization tests passed against isolated PostgreSQL in Docker; use an approved runtime to validate host mode.

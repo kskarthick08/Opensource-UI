@@ -6,7 +6,8 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.api.routes.auth import router
+from app.api.routes.auth import router as auth_router
+from app.api.routes.llm import router as llm_router
 from app.core.config import get_settings
 from app.db.session import initialize, pool
 
@@ -29,19 +30,21 @@ app = FastAPI(
     openapi_url="/api/openapi.json" if settings.environment == "development" else None,
     lifespan=lifespan,
 )
-app.include_router(router)
+app.include_router(auth_router)
+app.include_router(llm_router)
 
 
 @app.middleware("http")
 async def protect_requests(request: Request, call_next):
-    if request.url.path.startswith("/api/auth") and request.method not in {"GET", "HEAD", "OPTIONS"}:
+    protected = request.url.path.startswith(("/api/auth", "/api/llm"))
+    if protected and request.method not in {"GET", "HEAD", "OPTIONS"}:
         if request.headers.get("origin") != settings.public_origin:
             return JSONResponse(
                 status_code=403,
                 content={"error": {"code": "invalid_origin", "message": "Request origin is not allowed."}},
             )
     response = await call_next(request)
-    if request.url.path.startswith("/api/auth"):
+    if protected:
         response.headers["Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"
     response.headers["X-Content-Type-Options"] = "nosniff"

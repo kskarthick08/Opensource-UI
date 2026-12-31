@@ -41,7 +41,7 @@ services:
       SMTP_PORT: "1025"
       SMTP_FROM: no-reply@example.com
       SMTP_STARTTLS: "false"
-    networks: [api, data, mail]
+    networks: [api, data, mail, llm-egress]
     depends_on:
       postgres:
         condition: service_healthy
@@ -92,6 +92,7 @@ networks:
     internal: true
   mail:
     internal: true
+  llm-egress:
 
 volumes:
   postgres_data:

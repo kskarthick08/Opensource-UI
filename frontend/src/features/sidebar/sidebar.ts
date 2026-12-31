@@ -16,6 +16,7 @@ export interface SidebarOptions {
   onLogout: () => void
   onPasswordChanged: () => void
   onFocusPrompt: () => void
+  onLlmSettings: () => void
 }
 
 export interface SidebarController {
@@ -158,6 +159,10 @@ export function mountSidebar(host: HTMLElement, options: SidebarOptions): Sideba
       get<HTMLDialogElement>(`.${action}-dialog`).showModal()
     }, { signal })
   }
+  get<HTMLButtonElement>('[data-action="llm-settings"]').addEventListener('click', () => {
+    closeMenu()
+    options.onLlmSettings()
+  }, { signal })
   const passwordForm = get<HTMLFormElement>('[data-password-form]')
   const passwordStatus = get<HTMLElement>('[data-password-status]')
   const profileDialog = get<HTMLDialogElement>('.profile-dialog')

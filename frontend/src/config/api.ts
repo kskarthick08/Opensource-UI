@@ -19,6 +19,11 @@ export const API_PATHS = {
     mfaEnroll: '/auth/mfa/enroll',
     changePassword: '/auth/change-password',
   },
+  llm: {
+    providers: '/llm/providers',
+    provider: (id: string) => `/llm/providers/${segment(id)}`,
+    generate: '/llm/generate',
+  },
   chat: {
     model: '/chat/model',
     checkModel: '/chat/model/check',
@@ -27,12 +32,6 @@ export const API_PATHS = {
     thread: (id: string) => `/chat/threads/${segment(id)}`,
     turns: (id: string) => `/chat/threads/${segment(id)}/turns`,
     stream: (id: string) => `/chat/threads/${segment(id)}/stream`,
-    documents: '/chat/documents',
-    document: (id: string) => `/chat/documents/${segment(id)}`,
-    memory: '/chat/memory',
-    memorySettings: '/chat/memory/settings',
-    memoryExtraction: '/chat/memory/extraction',
-    memoryEntry: (key: string) => `/chat/memory/${segment(key)}`,
   },
 } as const
 
