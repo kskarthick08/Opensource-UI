@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -61,6 +61,38 @@ def get_run(thread_id: UUID, run_id: UUID, user: dict = Depends(require_user)):
             (thread_id, run_id),
         ).fetchall()
     return {"run": run, "events": events}
+
+
+@router.get("/{thread_id}/runs/{run_id}/events")
+def list_run_events(
+    thread_id: UUID,
+    run_id: UUID,
+    after: int = Query(default=-1, ge=-1),
+    limit: int = Query(default=100, ge=1, le=200),
+    user: dict = Depends(require_user),
+):
+    """Replay persisted events belonging to the authenticated user."""
+    with pool.connection() as conn:
+        run = conn.execute(
+            """SELECT 1 FROM chat_runs r
+               JOIN chat_threads t ON t.id = r.thread_id
+               WHERE r.thread_id = %s AND r.id = %s AND t.user_id = %s""",
+            (thread_id, run_id, user["id"]),
+        ).fetchone()
+        if not run:
+            raise HTTPException(404, "Run not found.")
+        rows = conn.execute(
+            """SELECT sequence, event_type, payload, created_at
+               FROM chat_run_events
+               WHERE thread_id = %s AND run_id = %s AND sequence > %s
+               ORDER BY sequence LIMIT %s""",
+            (thread_id, run_id, after, limit + 1),
+        ).fetchall()
+    page = rows[:limit]
+    return {
+        "events": page,
+        "next_after": page[-1]["sequence"] if len(rows) > limit else None,
+    }
 
 
 @router.post("/{thread_id}/turns")

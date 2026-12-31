@@ -92,10 +92,30 @@ class PersistedChatHttpTests(ProviderHttpFixture, unittest.TestCase):
             [(message["role"], message["content"]) for message in json.loads(body)["messages"]],
             [("user", "Hello"), ("assistant", "Mock reply")],
         )
-        status, body = self.call(path + "/runs/" + turn["run_id"], token=new_session)
+        run_path = path + "/runs/" + turn["run_id"]
+        status, body = self.call(run_path, token=new_session)
         self.assertEqual(status, 200)
         self.assertEqual([event["event_type"] for event in json.loads(body)["events"]], ["started", "completed"])
+
+        events_path = run_path + "/events"
+        self.assertEqual(self.call(events_path)[0], 401)
+        self.assertEqual(self.call(events_path, token=admin)[0], 404)
+        status, body = self.call(events_path + "?limit=1", token=new_session)
+        self.assertEqual(status, 200)
+        first = json.loads(body)
+        self.assertEqual([event["event_type"] for event in first["events"]], ["started"])
+        self.assertEqual(first["next_after"], 0)
+        status, body = self.call(events_path + "?limit=1&after=0", token=new_session)
+        self.assertEqual(status, 200)
+        second = json.loads(body)
+        self.assertEqual([event["event_type"] for event in second["events"]], ["completed"])
+        self.assertIsNone(second["next_after"])
+        status, body = self.call(events_path + "?after=1", token=new_session)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["events"], [])
+        self.assertEqual(self.call(events_path + "?limit=0", token=new_session)[0], 422)
         self.assertEqual(self.call(path, "DELETE", token=new_session)[0], 204)
+        self.assertEqual(self.call(events_path, token=new_session)[0], 404)
         self.assertEqual(self.call(path, token=user)[0], 404)
 
 
