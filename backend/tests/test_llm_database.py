@@ -84,6 +84,111 @@ class ProviderDatabaseTests(unittest.TestCase):
                 self.assertNotIn("secret", str(exc.exception.detail))
             self.assertEqual(runs.get_run(thread_id, failed.run_id, user)["run"]["status"], "failed")
 
+    def test_checkpoint_metadata_requires_owned_run_and_filters_state(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        from app.api.routes import runs, threads
+        from app.services.checkpoint_access import CheckpointRunNotFound, list_checkpoint_metadata
+
+        user = {**self.user_a, "session_id": None}
+        other = {**self.user_b, "session_id": None}
+        with patch.object(threads, "enforce_rate_limit"), patch.object(runs, "enforce_rate_limit"):
+            thread_id = threads.create_thread(threads.CreateThread(), user)["id"]
+            body = runs.TurnRequest(
+                run_id=uuid4(), message_id=uuid4(), revision=0,
+                provider="openai", model="example", content="private prompt",
+            )
+            runs.prepare_turn(thread_id, body, user)
+            checkpoint_id = uuid4()
+            snapshot = SimpleNamespace(
+                metadata={"step": 1, "source": "loop", "secret": "private metadata"},
+                config={"configurable": {"checkpoint_id": str(checkpoint_id)}},
+                created_at="2026-01-01T00:00:00Z",
+                values={"messages": ["private prompt"]},
+            )
+            graph = MagicMock()
+            graph.get_state_history.return_value = [snapshot]
+
+            with self.assertRaises(CheckpointRunNotFound):
+                list_checkpoint_metadata(graph, other["id"], thread_id, body.run_id)
+            graph.get_state_history.assert_not_called()
+
+            metadata = list_checkpoint_metadata(graph, user["id"], thread_id, body.run_id, limit=1)
+            self.assertEqual(metadata, [{
+                "checkpoint_id": str(checkpoint_id),
+                "step": 1,
+                "source": "loop",
+                "created_at": "2026-01-01T00:00:00Z",
+            }])
+            self.assertNotIn("private", str(metadata))
+            graph.get_state_history.assert_called_once_with(
+                {
+                    "configurable": {
+                        "thread_id": f"{user['id']}:{thread_id}:{body.run_id}"
+                    },
+                    "recursion_limit": 4,
+                },
+                limit=1,
+            )
+            for invalid_limit in (0, 51, True, "1"):
+                with self.subTest(limit=invalid_limit), self.assertRaises(ValueError):
+                    list_checkpoint_metadata(
+                        graph, user["id"], thread_id, body.run_id, limit=invalid_limit
+                    )
+            with self.assertRaises(CheckpointRunNotFound):
+                list_checkpoint_metadata(graph, user["id"], thread_id, uuid4())
+            with self.assertRaises(CheckpointRunNotFound):
+                list_checkpoint_metadata(graph, user["id"], uuid4(), body.run_id)
+            graph.get_state_history.assert_called_once()
+
+            snapshot.config["configurable"]["checkpoint_id"] = "not-a-uuid"
+            with self.assertRaises(ValueError):
+                list_checkpoint_metadata(graph, user["id"], thread_id, body.run_id)
+
+    def test_checkpoint_metadata_with_postgres_saver(self):
+        from langgraph.checkpoint.postgres import PostgresSaver
+
+        from app.api.routes import runs, threads
+        from app.services.checkpoint_access import CheckpointRunNotFound, list_checkpoint_metadata
+        from app.services.checkpoint_graph import (
+            build_checkpoint_graph,
+            checkpoint_config,
+            invoke_checkpoint_graph,
+        )
+
+        user = {**self.user_a, "session_id": None}
+        other = {**self.user_b, "session_id": None}
+        with patch.object(threads, "enforce_rate_limit"), patch.object(runs, "enforce_rate_limit"):
+            thread_id = threads.create_thread(threads.CreateThread(), user)["id"]
+            body = runs.TurnRequest(
+                run_id=uuid4(), message_id=uuid4(), revision=0,
+                provider="openai", model="example", content="private prompt",
+            )
+            runs.prepare_turn(thread_id, body, user)
+            namespace = checkpoint_config(user["id"], thread_id, body.run_id)["configurable"]["thread_id"]
+            with PostgresSaver.from_conn_string(os.environ["DATABASE_URL"]) as saver:
+                # This test suite must only be run against a disposable database.
+                saver.setup()
+                try:
+                    graph = build_checkpoint_graph(saver)
+                    invoke_checkpoint_graph(
+                        graph, user["id"], thread_id, body.run_id,
+                        "private prompt", lambda _: "private response",
+                    )
+                    metadata = list_checkpoint_metadata(
+                        graph, user["id"], thread_id, body.run_id, limit=1
+                    )
+                    self.assertEqual(len(metadata), 1)
+                    self.assertEqual(
+                        set(metadata[0]), {"checkpoint_id", "step", "source", "created_at"}
+                    )
+                    self.assertNotIn("private", str(metadata))
+                    with self.assertRaises(CheckpointRunNotFound):
+                        list_checkpoint_metadata(graph, other["id"], thread_id, body.run_id)
+                finally:
+                    saver.delete_thread(namespace)
+
     def test_agent_turn_authorization_and_idempotency(self):
         from langchain_core.messages import AIMessage
         from app.api.routes import runs, threads
