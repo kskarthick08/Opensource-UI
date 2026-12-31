@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Activity, ArrowUp, Check, ChevronDown, ChevronRight, CircleHelp, Clapperboard, Clock3, Cloud, Code2, FileText, Images, Keyboard, Lightbulb, LogOut, Mic, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Pin, Plus, Search, Settings, Sparkles, Square, SunMoon, Trash2, UserRound, X } from 'lucide-react'
+import { Activity, ArrowUp, Check, ChevronDown, ChevronRight, CircleHelp, Clapperboard, Clock3, Cloud, Code2, FileText, Images, Keyboard, Lightbulb, LogOut, Mic, MoreVertical, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Pin, Plus, Search, Settings, Sparkles, Square, SunMoon, Trash2, UserRound, X } from 'lucide-react'
 import { ChatMessage } from './components/ChatMessage'
 import { PreviewLogin } from './components/PreviewLogin'
 import { useMockChats } from './hooks/useMockChats'
@@ -9,7 +9,7 @@ import compactLogo from './assets/Logo.png'
 import './app.css'
 
 const MODELS = ['Gemini 2.5 Flash', 'Gemini 2.5 Pro']
-type Dialog = 'search' | 'settings' | 'help' | 'activity' | 'profile' | 'shortcuts' | 'scheduled' | 'videos' | 'images' | null
+type Dialog = 'search' | 'settings' | 'help' | 'activity' | 'profile' | 'shortcuts' | 'scheduled' | 'videos' | 'images' | 'rename' | null
 type Theme = 'system' | 'light' | 'dark'
 
 function IconButton({ label, onClick, children, className = '' }: { label: string; onClick: () => void; children: ReactNode; className?: string }) {
@@ -30,8 +30,18 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(() => window.innerWidth > 760)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [query, setQuery] = useState('')
+  const [renameChat, setRenameChat] = useState<{ id: string; title: string } | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const renameInputRef = useRef<HTMLInputElement>(null)
+  const renameReturnRef = useRef<HTMLElement | null>(null)
   const [menuId, setMenuId] = useState<string | null>(null)
+  const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 })
+  const chatMenuRef = useRef<HTMLDivElement>(null)
+  const chatMenuTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [model, setModel] = useState(MODELS[0])
+  const [modelOpen, setModelOpen] = useState(false)
+  const modelPickerRef = useRef<HTMLDivElement>(null)
+  const modelTriggerRef = useRef<HTMLButtonElement>(null)
   const [defaultModel, setDefaultModel] = useState(MODELS[0])
   const [theme, setTheme] = useState<Theme>(() => {
     try {
@@ -85,6 +95,31 @@ export default function App() {
   }, [profileOpen, settingsOpen])
 
   useEffect(() => {
+    if (!menuId) return
+    const closeOnOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !chatMenuRef.current?.contains(event.target) && !chatMenuTriggerRef.current?.contains(event.target)) setMenuId(null)
+    }
+    const close = () => setMenuId(null)
+    document.addEventListener('pointerdown', closeOnOutside)
+    document.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutside)
+      document.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [menuId])
+
+  useEffect(() => {
+    if (!modelOpen) return
+    const close = (event: PointerEvent) => {
+      if (event.target instanceof Node && !modelPickerRef.current?.contains(event.target)) setModelOpen(false)
+    }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [modelOpen])
+
+  useEffect(() => {
     if (!uploadOpen) return
     const close = (event: PointerEvent) => {
       if (event.target instanceof Node && !uploadRef.current?.contains(event.target)) setUploadOpen(false)
@@ -122,6 +157,7 @@ export default function App() {
         window.setTimeout(() => inputRef.current?.focus(), 0)
       } else if (event.key === 'Escape') {
         if (dialog) setDialog(null)
+        else if (modelOpen) { setModelOpen(false); modelTriggerRef.current?.focus() }
         else if (uploadOpen) setUploadOpen(false)
         else if (themeOpen) setThemeOpen(false)
         else if (settingsOpen) setSettingsOpen(false)
@@ -136,9 +172,16 @@ export default function App() {
 
   useEffect(() => {
     if (!dialog) return
-    lastFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const timer = window.setTimeout(() => (dialog === 'search' ? searchRef.current : dialogRef.current)?.focus(), 0)
-    return () => { window.clearTimeout(timer); lastFocus.current?.focus() }
+    lastFocus.current = dialog === 'rename' ? renameReturnRef.current : document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const timer = window.setTimeout(() => {
+      if (dialog === 'rename') {
+        renameInputRef.current?.focus()
+        renameInputRef.current?.select()
+      } else {
+        (dialog === 'search' ? searchRef.current : dialogRef.current)?.focus()
+      }
+    }, 0)
+    return () => { window.clearTimeout(timer); if (lastFocus.current?.isConnected) lastFocus.current.focus() }
   }, [dialog])
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }) }, [chat.activeId, chat.activeChat?.messages])
@@ -170,12 +213,21 @@ export default function App() {
     if (fileRef.current) fileRef.current.value = ''
     setMic(false)
     setUploadOpen(false)
+    setModelOpen(false)
     setMenuId(null)
     setProfileOpen(false)
     setSettingsOpen(false)
     setThemeOpen(false)
     setDialog(null)
     if (window.innerWidth <= 760) setDrawerOpen(false)
+  }
+
+  function openRename(id: string, title: string, returnTo: HTMLElement | null) {
+    renameReturnRef.current = returnTo
+    setRenameChat({ id, title })
+    setRenameValue(title)
+    setMenuId(null)
+    setDialog('rename')
   }
 
   function submit(event?: FormEvent) {
@@ -193,6 +245,7 @@ export default function App() {
 
   const ordered = [...chat.chats].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
   const results = ordered.filter(item => `${item.title} ${item.messages.map(message => message.content).join(' ')}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const menuChat = chat.chats.find(item => item.id === menuId)
   const assistants = chat.activeChat?.messages.filter(message => message.role === 'assistant') ?? []
   const lastAssistant = assistants[assistants.length - 1]?.id
   const icons = { plan: Lightbulb, learn: Sparkles, write: PenLine, code: Code2 }
@@ -209,7 +262,7 @@ export default function App() {
           <IconButton label="Collapse sidebar" onClick={() => { setDrawerOpen(false); setProfileOpen(false); setSettingsOpen(false); setThemeOpen(false) }}><PanelLeftClose size={21} /></IconButton>
         </> : <button type="button" className="compact-logo-button" aria-label="Expand sidebar" title="Expand sidebar" onClick={() => setDrawerOpen(true)}><img src={compactLogo} alt="" /><PanelLeftOpen className="compact-expand-icon" size={20} /></button>}
       </div>
-      <button className={`new-chat ${!chat.activeChat ? 'new-chat-active' : ''}`} aria-label="New chat" title="New chat" onClick={() => { selectChat(null); setModel(defaultModel); window.setTimeout(() => inputRef.current?.focus(), 0) }}><NewChatIcon /><span>New chat</span></button>
+      <button className="new-chat" aria-label="New chat" title="New chat" onClick={() => { selectChat(null); setModel(defaultModel); window.setTimeout(() => inputRef.current?.focus(), 0) }}><NewChatIcon /><span>New chat</span></button>
       {!drawerOpen && <button className="sidebar-search" aria-label="Search chats" title="Search chats" onClick={() => { setQuery(''); setDialog('search') }}><Search size={18} /></button>}
       <nav className="sidebar-discover" aria-label="Explore">
         <button aria-label="Scheduled" title="Scheduled" onClick={() => setDialog('scheduled')}><Clock3 size={18} /><span>Scheduled</span></button>
@@ -218,25 +271,23 @@ export default function App() {
       </nav>
       <div className="history-heading"><span>Chat history</span><span>{chat.chats.length}</span></div>
       <div className="history-list">
-        {chat.activeChat && <button className="rename-current" onClick={() => { const title = window.prompt('Rename conversation', chat.activeChat!.title); if (title !== null) chat.rename(chat.activeChat!.id, title) }}>Rename current chat</button>}
+        {chat.activeChat && <button className="rename-current" onClick={event => openRename(chat.activeChat!.id, chat.activeChat!.title, event.currentTarget)}>Rename current chat</button>}
         {!ordered.length && <p className="history-empty">Your conversations will appear here.</p>}
         {ordered.map(item => <div className={`history-item ${chat.activeId === item.id ? 'active' : ''}`} key={item.id}>
           <button className="history-select" onClick={() => selectChat(item.id)} title={item.title}>{item.pinned && <Pin size={13} />}<span>{item.title}</span></button>
-          <IconButton label={`More options for ${item.title}`} className="history-more" onClick={() => setMenuId(menuId === item.id ? null : item.id)}><MoreHorizontal size={18} /></IconButton>
-          {menuId === item.id && <div className="chat-menu">
-            <button onClick={() => { chat.togglePin(item.id); setMenuId(null) }}><Pin size={15} />{item.pinned ? 'Unpin' : 'Pin'}</button>
-            <button onClick={() => { setMenuId(null); const title = window.prompt('Rename conversation', item.title); if (title !== null) chat.rename(item.id, title) }}><PenLine size={15} />Rename</button>
-            <button className="danger" onClick={() => { setMenuId(null); if (window.confirm(`Delete “${item.title}”?`)) chat.remove(item.id) }}><Trash2 size={15} />Delete</button>
-          </div>}
+          <button type="button" className="icon-button history-more" aria-label={`More options for ${item.title}`} aria-expanded={menuId === item.id} aria-haspopup="true" onClick={event => {
+            const trigger = event.currentTarget
+            const rect = trigger.getBoundingClientRect()
+            const sidebarRight = trigger.closest('aside')?.getBoundingClientRect().right ?? rect.right
+            chatMenuTriggerRef.current = trigger
+            setMenuPosition({ top: Math.max(8, Math.min(rect.top, window.innerHeight - 150)), left: Math.max(8, Math.min(sidebarRight + 8, window.innerWidth - 153)) })
+            setMenuId(menuId === item.id ? null : item.id)
+          }}><MoreVertical size={18} /></button>
         </div>)}
       </div>
       <div className="sidebar-bottom">
-        <button aria-label="Help" title="Help" onClick={() => setDialog('help')}><CircleHelp size={18} /><span>Help</span></button>
-        <button aria-label="Activity" title="Activity" onClick={() => setDialog('activity')}><Activity size={18} /><span>Activity</span></button>
         <div className="profile-area" ref={profileRef}>
           {profileOpen && <div className="profile-popover">
-            <button onClick={() => { setProfileOpen(false); setDialog('profile') }}><UserRound size={18} />Profile</button>
-            <button onClick={() => { setProfileOpen(false); setDialog('shortcuts') }}><Keyboard size={18} />Keyboard shortcuts</button>
             <div className="profile-settings">
               <button type="button" aria-expanded={settingsOpen} aria-controls="sidebar-settings" onClick={() => { setSettingsOpen(open => !open); setThemeOpen(false) }}><Settings size={18} /><span>Settings</span><ChevronRight size={16} /></button>
               {settingsOpen && <div className="settings-popover" id="sidebar-settings">
@@ -247,6 +298,9 @@ export default function App() {
                 </div>}
                 <button type="button" onClick={() => { setProfileOpen(false); setSettingsOpen(false); setDialog('shortcuts') }}><Keyboard size={18} /><span>Keyboard shortcuts</span></button>
                 <button type="button" onClick={() => { setProfileOpen(false); setSettingsOpen(false); setDialog('settings') }}><Settings size={18} /><span>Workspace settings</span></button>
+                <p>Account</p>
+                <button type="button" onClick={() => { setProfileOpen(false); setSettingsOpen(false); setDialog('profile') }}><UserRound size={18} /><span>Profile</span></button>
+                <button type="button" onClick={() => { setProfileOpen(false); setSettingsOpen(false); setDialog('activity') }}><Activity size={18} /><span>Activity</span></button>
                 <p>Support</p>
                 <button type="button" onClick={() => { setProfileOpen(false); setSettingsOpen(false); setDialog('help') }}><CircleHelp size={18} /><span>Help</span></button>
               </div>}
@@ -258,11 +312,24 @@ export default function App() {
         <div className="sidebar-foot"><span className="status-dot" /><span>Local preview · Mock data</span></div>
       </div>
     </aside>
+    {menuChat && <div className="chat-menu" ref={chatMenuRef} style={{ top: menuPosition.top, left: menuPosition.left }}>
+      <button onClick={() => { chat.togglePin(menuChat.id); setMenuId(null) }}><Pin size={15} />{menuChat.pinned ? 'Unpin' : 'Pin'}</button>
+      <button onClick={() => openRename(menuChat.id, menuChat.title, chatMenuTriggerRef.current)}><PenLine size={15} />Rename</button>
+      <button className="danger" onClick={() => { setMenuId(null); if (window.confirm(`Delete “${menuChat.title}”?`)) chat.remove(menuChat.id) }}><Trash2 size={15} />Delete</button>
+    </div>}
     <main className={`main ${welcomePhase === 'chat' && !chat.activeChat ? 'chat-empty' : ''} ${draft.trim() ? 'has-draft' : ''}`}>
       <header className="header">
         <div className="header-left">
-          <div className="brand-title">NTT DATA <span>AI</span></div>
-          <div className="model-picker"><select aria-label="Select model" value={model} onChange={event => setModel(event.target.value)}>{MODELS.map(name => <option key={name}>{name}</option>)}</select><ChevronDown size={15} /></div>
+          <div className="model-picker" ref={modelPickerRef}>
+            <button ref={modelTriggerRef} type="button" className="model-trigger" aria-label={`Select model, current: ${model}`} aria-expanded={modelOpen} aria-controls="model-options" onClick={() => setModelOpen(open => !open)}>
+              <span>{model}</span><ChevronDown size={15} aria-hidden="true" />
+            </button>
+            {modelOpen && <div className="model-options" id="model-options" role="group" aria-label="Select model">
+              {MODELS.map(name => <button key={name} type="button" aria-pressed={model === name} onClick={() => { setModel(name); setModelOpen(false); modelTriggerRef.current?.focus() }}>
+                <span>{name}</span>{model === name && <Check size={16} aria-hidden="true" />}
+              </button>)}
+            </div>}
+          </div>
         </div>
         <div className="header-right"><span className="preview-label"><span className="status-dot" />Preview mode</span><span className="avatar" aria-label="Profile: Alex Morgan" title="Alex Morgan">AM</span></div>
       </header>
@@ -328,8 +395,30 @@ export default function App() {
       </div>}
     </main>
     {dialog && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setDialog(null) }}>
-      <div className={`modal ${dialog === 'search' ? 'search-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="dialog-title" ref={dialogRef} tabIndex={-1}>
-        <div className="modal-heading"><h2 id="dialog-title">{dialog === 'search' ? 'Search chats' : dialog === 'settings' ? 'Settings' : dialog === 'activity' ? 'Activity' : dialog === 'profile' ? 'Profile' : dialog === 'shortcuts' ? 'Keyboard shortcuts' : dialog === 'scheduled' ? 'Scheduled' : dialog === 'videos' ? 'Videos' : dialog === 'images' ? 'Images' : 'Help'}</h2><IconButton label="Close dialog" onClick={() => setDialog(null)}><X size={19} /></IconButton></div>
+      <div className={`modal ${dialog === 'search' ? 'search-modal' : ''} ${dialog === 'rename' ? 'rename-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="dialog-title" ref={dialogRef} tabIndex={-1} onKeyDown={event => {
+        if (dialog !== 'rename' || event.key !== 'Tab') return
+        const controls = event.currentTarget.querySelectorAll<HTMLElement>('input:not([disabled]), button:not([disabled])')
+        const first = controls[0]
+        const last = controls[controls.length - 1]
+        if (!first || !last) return
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+      }}>
+        <div className="modal-heading"><h2 id="dialog-title">{dialog === 'rename' ? 'Rename this chat' : dialog === 'search' ? 'Search chats' : dialog === 'settings' ? 'Settings' : dialog === 'activity' ? 'Activity' : dialog === 'profile' ? 'Profile' : dialog === 'shortcuts' ? 'Keyboard shortcuts' : dialog === 'scheduled' ? 'Scheduled' : dialog === 'videos' ? 'Videos' : dialog === 'images' ? 'Images' : 'Help'}</h2>{dialog !== 'rename' && <IconButton label="Close dialog" onClick={() => setDialog(null)}><X size={19} /></IconButton>}</div>
+        {dialog === 'rename' && renameChat && <form className="rename-form" onSubmit={event => {
+          event.preventDefault()
+          const title = renameValue.trim()
+          if (!title || title === renameChat.title) return
+          chat.rename(renameChat.id, title)
+          setDialog(null)
+        }}>
+          <input ref={renameInputRef} aria-label="Chat name" aria-describedby="rename-count" value={renameValue} maxLength={128} onChange={event => setRenameValue(event.target.value)} />
+          <div className="rename-count" id="rename-count">{renameValue.length}/128</div>
+          <div className="rename-actions">
+            <button type="button" className="rename-cancel" onClick={() => setDialog(null)}>Cancel</button>
+            <button type="submit" className="rename-submit" disabled={!renameValue.trim() || renameValue.trim() === renameChat.title}>Rename</button>
+          </div>
+        </form>}
         {dialog === 'search' && <>
           <div className="search-field"><Search size={19} /><input ref={searchRef} value={query} onChange={event => setQuery(event.target.value)} placeholder="Search titles and messages" aria-label="Search chats" /></div>
           <div className="search-results"><p>{query ? `${results.length} results` : 'Recent conversations'}</p>{results.map(item => <button key={item.id} onClick={() => selectChat(item.id)}><span className="result-icon"><Search size={16} /></span><span>{item.title}</span>{item.pinned && <Pin size={14} />}</button>)}{!results.length && <div className="empty-result">No conversations found. Try another search.</div>}</div>
