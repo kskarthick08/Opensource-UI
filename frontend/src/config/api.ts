@@ -36,6 +36,7 @@ export const API_PATHS = {
     cancelRun: (id: string, runId: string) => `/chat/threads/${segment(id)}/runs/${segment(runId)}/cancel`,
     turns: (id: string) => `/chat/threads/${segment(id)}/turns`,
     streamTurn: (id: string) => `/chat/threads/${segment(id)}/turns/stream`,
+    agentTurn: (id: string) => `/chat/threads/${segment(id)}/turns/agent`,
     stream: (id: string) => `/chat/threads/${segment(id)}/stream`,
   },
 } as const

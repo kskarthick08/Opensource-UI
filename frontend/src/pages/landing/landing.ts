@@ -28,6 +28,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
   let threads: ThreadSummary[] = []
   let activeThread: ThreadSummary | null = null
   let pendingTurn: TurnInput | null = null
+  let pendingAgent = false
   let streamCursor = -1
   let streamText = ''
   let speech: SpeechController | null = null
@@ -50,6 +51,8 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
   const error = get<HTMLElement>('.chat-error')
   const generationStatus = get<HTMLElement>('[data-generation-status]')
   const stopStream = get<HTMLButtonElement>('[data-stop-stream]')
+  const agentMode = get<HTMLInputElement>('[data-agent-mode]')
+  const agentStatus = get<HTMLElement>('[data-agent-status]')
   const dialog = get<HTMLDialogElement>('.llm-dialog')
   const settingsForm = get<HTMLFormElement>('[data-llm-form]')
   const providerInput = get<HTMLSelectElement>('#llm-provider')
@@ -74,6 +77,13 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
     send.disabled = busy || input.readOnly || (!pendingTurn && (!picker.value || !input.value.trim()))
     input.disabled = busy || pendingTurn !== null
     picker.disabled = busy || pendingTurn !== null || picker.options.length === 0 || !picker.value
+    const vertexAvailable = providers.some((item) => item.provider === 'vertex_dev')
+    const vertexSelected = vertexAvailable && picker.value !== '' &&
+      (JSON.parse(picker.value) as [GenerationProvider, string])[0] === 'vertex_dev'
+    agentMode.disabled = busy || pendingTurn !== null || !vertexSelected
+    agentStatus.textContent = vertexSelected
+      ? (agentMode.checked ? 'ReAct mode enabled for the development Vertex model.' : 'Standard Vertex streaming selected.')
+      : 'Available only with Gemini (Vertex AI — development).'
     send.setAttribute('aria-label', pendingTurn ? 'Check or retry pending request' : 'Send message')
     sidebar.setBusy(busy || input.readOnly)
     speech?.setDisabled(busy || pendingTurn !== null)
@@ -368,6 +378,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
 
   input.addEventListener('input', updateControls, { signal })
   picker.addEventListener('change', updateControls, { signal })
+  agentMode.addEventListener('change', updateControls, { signal })
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault()
@@ -393,6 +404,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
       }
       if (!pendingTurn) {
         const [provider, model] = JSON.parse(selection) as [GenerationProvider, string]
+        pendingAgent = provider === 'vertex_dev' && agentMode.checked
         pendingTurn = {
           run_id: crypto.randomUUID(),
           message_id: crypto.randomUUID(),
@@ -405,7 +417,9 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
       const threadId = activeThread.id
       let result
       try {
-        if (pendingTurn.provider === 'vertex_dev') {
+        if (pendingAgent) {
+          result = await threadApi.agentTurn(threadId, pendingTurn)
+        } else if (pendingTurn.provider === 'vertex_dev') {
           await threadApi.startStream(threadId, pendingTurn)
           stopStream.hidden = false
           await followVertexStream(threadId, pendingTurn)
@@ -434,6 +448,7 @@ export function renderLanding(root: HTMLElement, user: User, onLogout: () => voi
       }
       await loadThread(threadId)
       pendingTurn = null
+      pendingAgent = false
       streamCursor = -1
       streamText = ''
       await refreshThreads().catch(() => sidebar.setThreadStatus('Unable to refresh chat history.'))

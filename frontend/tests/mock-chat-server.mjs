@@ -144,7 +144,7 @@ const server = http.createServer(async (req, res) => {
         const now = new Date().toISOString()
         const outputId = randomUUID()
         messages.push({ id: body.message_id, role: 'user', content: body.content, position: messages.length, created_at: now })
-        messages.push({ id: outputId, role: 'assistant', content: 'Mock response: ' + body.content, position: messages.length, created_at: now })
+        messages.push({ id: outputId, role: 'assistant', content: (match[3] === 'agent' ? 'Mock agent response: ' : 'Mock response: ') + body.content, position: messages.length, created_at: now })
         thread.revision += 2
         const run = { id: body.run_id, input_message_id: body.message_id, output_message_id: outputId, provider: body.provider, model: body.model, status: 'completed', error_code: null, created_at: now, updated_at: now }
         runs.set(run.id, run)

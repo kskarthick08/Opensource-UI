@@ -56,6 +56,11 @@ export const threadApi = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+  agentTurn: (id: string, input: TurnInput) =>
+    request<{ run: ChatRun; revision: number }>(API_PATHS.chat.agentTurn(id), {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
   startStream: (id: string, input: TurnInput) =>
     request<{ run: Pick<ChatRun, 'id' | 'status'>; revision: number }>(
       API_PATHS.chat.streamTurn(id), {

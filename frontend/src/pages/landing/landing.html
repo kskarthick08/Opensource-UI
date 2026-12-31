@@ -41,6 +41,17 @@
       </div>
     </section>
   </main>
+  <aside class="agent-panel" aria-label="Agent settings">
+    <details>
+      <summary>Agent</summary>
+      <label class="agent-mode">
+        <input type="checkbox" data-agent-mode checked>
+        <span>ReAct agent</span>
+      </label>
+      <p data-agent-status role="status">Available with Gemini (Vertex AI — development).</p>
+      <p>Development preview: one read-only UTC-time tool. Responses are synchronous; approvals and checkpoints are not available yet.</p>
+    </details>
+  </aside>
   <dialog class="workspace-dialog llm-dialog" aria-labelledby="llm-title">
     <h2 id="llm-title">LLM providers</h2>
     <p>Configure a provider and one or more model IDs. Your saved API key is never displayed.</p>

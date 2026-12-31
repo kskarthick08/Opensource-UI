@@ -31,7 +31,9 @@ Sign-in and account recovery require the backend. Use **Settings → LLM provide
 
 OpenAI, Claude (Anthropic), and Gemini are supported with user-supplied API keys and model IDs. An optional Vertex AI model is available to the configured development user. Model availability depends on your provider account.
 
-The chat interface uses authenticated, user-owned threads stored in PostgreSQL. Threads can be reopened, renamed and deleted; the sidebar currently lists only the 100 most recent threads and the interface displays up to 2,000 messages per thread. The development-user Vertex option streams saved token events and provides a Stop control; other providers remain synchronous. Partial output remains in run events after cancellation. Model context is limited to recent completed turns. Response times depend on the provider. Attachments, tool-capable agent graphs and long-term memory are not implemented.
+The chat interface uses authenticated, user-owned threads stored in PostgreSQL. Threads can be reopened, renamed and deleted; the sidebar currently lists only the 100 most recent threads and the interface displays up to 2,000 messages per thread. The development-user Vertex option can stream saved token events with a Stop control when ReAct mode is off; other providers remain synchronous. Partial output remains in run events after cancellation. Model context is limited to recent completed turns. Response times depend on the provider.
+
+The Agent panel enables a development-only, synchronous ReAct preview by default for the configured Vertex development model. It has one read-only UTC-time tool; live Vertex tool calling has not been verified. Human approvals, durable graph checkpoints, attachments and long-term memory are not implemented.
 
 Voice input uses the browser's speech-recognition API where available. The browser or its speech service may process microphone audio; consent is requested before recognition starts. Stop recording and review the transcript before sending it. Support, languages and privacy depend on the browser; real microphone operation has not yet been verified.
 
