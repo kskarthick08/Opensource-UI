@@ -1,9 +1,10 @@
 """User-scoped provider credentials and fixed-endpoint text adapters."""
 
+import asyncio
 import base64
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -152,6 +153,68 @@ def stream_vertex(messages: list[dict]) -> Iterator[str]:
         finally:
             if client is not None:
                 client.close()
+
+
+async def stream_vertex_async(messages: list[dict]) -> AsyncIterator[str]:
+    """Stream Vertex text with async cancellation and bounded output."""
+    import google.auth
+    from google import genai
+    from google.genai import types
+
+    client = None
+    chunks = None
+    try:
+        credentials, _ = await asyncio.to_thread(
+            google.auth.default, scopes=["https://www.googleapis.com/auth/cloud-platform"]
+        )
+        client = genai.Client(
+            vertexai=True,
+            project=VERTEX_PROJECT,
+            location=VERTEX_LOCATION,
+            credentials=credentials,
+            http_options=types.HttpOptions(
+                timeout=60000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
+        async with client.aio as async_client:
+            chunks = await async_client.models.generate_content_stream(
+                model=VERTEX_MODEL,
+                contents=[
+                    types.Content(
+                        role="model" if message["role"] == "assistant" else "user",
+                        parts=[types.Part(text=message["content"])],
+                    )
+                    for message in messages
+                ],
+                config=types.GenerateContentConfig(max_output_tokens=2048),
+            )
+            total = 0
+            has_content = False
+            try:
+                async for chunk in chunks:
+                    text = chunk.text
+                    if text is None:
+                        continue
+                    if not isinstance(text, str):
+                        raise ValueError("Invalid provider chunk")
+                    total += len(text)
+                    has_content = has_content or bool(text.strip())
+                    if total > 12000:
+                        raise ValueError("Provider response too large")
+                    if text:
+                        yield text
+                if not has_content:
+                    raise ValueError("Empty provider response")
+            finally:
+                close = getattr(chunks, "aclose", None)
+                if callable(close):
+                    await close()
+    except Exception:
+        raise ProviderError("Vertex stream failed") from None
+    finally:
+        if client is not None:
+            client.close()
 
 
 def generate(provider: str, model: str, api_key: str, messages: list[dict]) -> str:
