@@ -57,6 +57,22 @@ class ThreadHttpTests(ProviderHttpTests):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["messages"], [])
 
+        turn = {
+            "run_id": str(uuid4()), "message_id": str(uuid4()), "revision": 2,
+            "provider": "openai", "model": "unconfigured-model", "content": "Hello",
+        }
+        run_path = path + "/runs/" + turn["run_id"]
+        self.assertEqual(self.call(path + "/turns", "POST", turn, admin)[0], 404)
+        self.assertEqual(self.call(run_path, token=admin)[0], 404)
+        self.assertEqual(self.call(path + "/turns", "POST", turn, user)[0], 502)
+        status, body = self.call(run_path, token=user)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["run"]["status"], "failed")
+        self.assertEqual([event["event_type"] for event in json.loads(body)["events"]], ["started", "failed"])
+        status, body = self.call(path + "/turns", "POST", turn, user)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["run"]["status"], "failed")
+
         user_new_session = login("llm-user@example.com", "test-password-user")
         status, body = self.call("/api/chat/threads", token=user_new_session)
         self.assertEqual(status, 200)

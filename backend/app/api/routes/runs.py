@@ -1,0 +1,216 @@
+"""Persisted chat turns and run status."""
+
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.api.dependencies import enforce_rate_limit, require_user
+from app.api.routes.llm import GenerationProvider, GenerationRequest, Message, generate_response
+from app.db.session import pool
+from app.services.run_recovery import expire_abandoned_runs
+
+router = APIRouter(prefix="/api/chat/threads", tags=["chat runs"])
+
+
+class TurnRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: UUID
+    message_id: UUID
+    revision: int = Field(ge=0)
+    provider: GenerationProvider
+    model: str = Field(min_length=1, max_length=128)
+    content: str = Field(min_length=1, max_length=12000)
+
+    @field_validator("content")
+    @classmethod
+    def nonblank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Message must not be blank")
+        return value
+
+
+def _run(conn, thread_id: UUID, run_id: UUID):
+    return conn.execute(
+        """SELECT id, input_message_id, output_message_id, provider, model, status,
+                  error_code, created_at, updated_at
+           FROM chat_runs WHERE thread_id = %s AND id = %s""",
+        (thread_id, run_id),
+    ).fetchone()
+
+
+@router.get("/{thread_id}/runs/{run_id}")
+def get_run(thread_id: UUID, run_id: UUID, user: dict = Depends(require_user)):
+    with pool.connection() as conn:
+        owner = conn.execute(
+            "SELECT 1 FROM chat_threads WHERE id = %s AND user_id = %s FOR UPDATE",
+            (thread_id, user["id"]),
+        ).fetchone()
+        if not owner:
+            raise HTTPException(404, "Run not found.")
+        expire_abandoned_runs(conn, thread_id)
+        run = _run(conn, thread_id, run_id)
+        if not run:
+            raise HTTPException(404, "Run not found.")
+        events = conn.execute(
+            """SELECT sequence, event_type, payload, created_at FROM chat_run_events
+               WHERE thread_id = %s AND run_id = %s ORDER BY sequence LIMIT 100""",
+            (thread_id, run_id),
+        ).fetchall()
+    return {"run": run, "events": events}
+
+
+@router.post("/{thread_id}/turns")
+def create_turn(
+    thread_id: UUID,
+    body: TurnRequest,
+    request: Request,
+    user: dict = Depends(require_user),
+):
+    enforce_rate_limit(f"chat-turn:{user['id']}", 20)
+    with pool.connection() as conn:
+        thread = conn.execute(
+            "SELECT revision FROM chat_threads WHERE id = %s AND user_id = %s FOR UPDATE",
+            (thread_id, user["id"]),
+        ).fetchone()
+        if not thread:
+            raise HTTPException(404, "Thread not found.")
+
+        expire_abandoned_runs(conn, thread_id)
+        existing = _run(conn, thread_id, body.run_id)
+        if existing:
+            original = conn.execute(
+                "SELECT content FROM chat_messages WHERE thread_id = %s AND id = %s",
+                (thread_id, existing["input_message_id"]),
+            ).fetchone()
+            if (existing["input_message_id"] != body.message_id or
+                    existing["provider"] != body.provider or existing["model"] != body.model or
+                    not original or original["content"] != body.content):
+                raise HTTPException(409, "Run ID is already in use.")
+            return {"run": existing, "revision": thread["revision"]}
+
+        if thread["revision"] != body.revision:
+            raise HTTPException(409, "Thread changed. Reload and try again.")
+        if conn.execute(
+            "SELECT 1 FROM chat_runs WHERE thread_id = %s AND status IN ('queued', 'running')",
+            (thread_id,),
+        ).fetchone():
+            raise HTTPException(409, "A run is already active in this thread.")
+        if conn.execute(
+            "SELECT 1 FROM chat_messages WHERE thread_id = %s AND id = %s",
+            (thread_id, body.message_id),
+        ).fetchone():
+            raise HTTPException(409, "Message ID is already in use.")
+
+        # Use only complete previous turns, avoiding orphaned messages from failed runs.
+        pairs = conn.execute(
+            """SELECT input.content AS input_text, output.content AS output_text
+               FROM chat_runs r
+               JOIN chat_messages input ON input.thread_id = r.thread_id AND input.id = r.input_message_id
+               JOIN chat_messages output ON output.thread_id = r.thread_id AND output.id = r.output_message_id
+               WHERE r.thread_id = %s AND r.status = 'completed'
+               ORDER BY input.position DESC LIMIT 14""",
+            (thread_id,),
+        ).fetchall()
+        selected = []
+        size = len(body.content)
+        for pair in pairs:
+            pair_size = len(pair["input_text"]) + len(pair["output_text"])
+            if size + pair_size > 60000:
+                break
+            selected.append(pair)
+            size += pair_size
+        messages = []
+        for pair in reversed(selected):
+            messages.extend([
+                Message(role="user", content=pair["input_text"]),
+                Message(role="assistant", content=pair["output_text"]),
+            ])
+        messages.append(Message(role="user", content=body.content))
+
+        conn.execute(
+            """INSERT INTO chat_messages (id, thread_id, created_session_id, role, content, position)
+               SELECT %s, %s, %s, 'user', %s, COALESCE(MAX(position) + 1, 0)
+               FROM chat_messages WHERE thread_id = %s""",
+            (body.message_id, thread_id, user["session_id"], body.content, thread_id),
+        )
+        conn.execute(
+            """INSERT INTO chat_runs
+               (id, thread_id, created_session_id, input_message_id, provider, model, status)
+               VALUES (%s, %s, %s, %s, %s, %s, 'running')""",
+            (body.run_id, thread_id, user["session_id"], body.message_id, body.provider, body.model),
+        )
+        conn.execute(
+            """INSERT INTO chat_run_events (thread_id, run_id, sequence, event_type)
+               VALUES (%s, %s, 0, 'started')""",
+            (thread_id, body.run_id),
+        )
+        conn.execute(
+            "UPDATE chat_threads SET revision = revision + 1, updated_at = now() WHERE id = %s",
+            (thread_id,),
+        )
+
+    try:
+        result = generate_response(
+            GenerationRequest(provider=body.provider, model=body.model, messages=messages),
+            request,
+            user,
+        )
+        text = result["text"]
+        if not isinstance(text, str) or not text.strip() or len(text) > 12000:
+            raise ValueError("Invalid provider response")
+    except Exception:
+        with pool.connection() as conn:
+            run = conn.execute(
+                """UPDATE chat_runs SET status = 'failed', error_code = 'provider_failed', updated_at = now()
+                   WHERE thread_id = %s AND id = %s AND status = 'running' RETURNING id""",
+                (thread_id, body.run_id),
+            ).fetchone()
+            if run:
+                conn.execute(
+                    """INSERT INTO chat_run_events (thread_id, run_id, sequence, event_type)
+                       VALUES (%s, %s, 1, 'failed')""",
+                    (thread_id, body.run_id),
+                )
+        raise HTTPException(502, "Generation failed. Check the selected provider and try again.") from None
+
+    with pool.connection() as conn:
+        thread = conn.execute(
+            "SELECT revision FROM chat_threads WHERE id = %s AND user_id = %s FOR UPDATE",
+            (thread_id, user["id"]),
+        ).fetchone()
+        if not thread:
+            raise HTTPException(404, "Thread not found.")
+        expire_abandoned_runs(conn, thread_id)
+        current = _run(conn, thread_id, body.run_id)
+        if not current or current["status"] != "running":
+            return JSONResponse(
+                status_code=409,
+                content={"error": {"code": "run_inactive", "message": "Run is no longer active."}},
+            )
+        output_id = uuid4()
+        conn.execute(
+            """INSERT INTO chat_messages (id, thread_id, created_session_id, role, content, position)
+               SELECT %s, %s, %s, 'assistant', %s, COALESCE(MAX(position) + 1, 0)
+               FROM chat_messages WHERE thread_id = %s""",
+            (output_id, thread_id, user["session_id"], text, thread_id),
+        )
+        conn.execute(
+            """UPDATE chat_runs SET status = 'completed', output_message_id = %s, updated_at = now()
+               WHERE thread_id = %s AND id = %s AND status = 'running'""",
+            (output_id, thread_id, body.run_id),
+        )
+        conn.execute(
+            """INSERT INTO chat_run_events (thread_id, run_id, sequence, event_type)
+               VALUES (%s, %s, 1, 'completed')""",
+            (thread_id, body.run_id),
+        )
+        revision = conn.execute(
+            """UPDATE chat_threads SET revision = revision + 1, updated_at = now()
+               WHERE id = %s RETURNING revision""",
+            (thread_id,),
+        ).fetchone()["revision"]
+        run = _run(conn, thread_id, body.run_id)
+    return {"run": run, "revision": revision}

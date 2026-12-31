@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.routes.auth import router as auth_router
 from app.api.routes.llm import router as llm_router
+from app.api.routes.runs import router as runs_router
 from app.api.routes.threads import router as threads_router
 from app.core.config import get_settings
 from app.db.session import initialize, pool
@@ -34,6 +35,7 @@ app = FastAPI(
 app.include_router(auth_router)
 app.include_router(llm_router)
 app.include_router(threads_router)
+app.include_router(runs_router)
 
 
 @app.middleware("http")

@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.api.dependencies import enforce_rate_limit, require_user
 from app.db.session import pool
+from app.services.run_recovery import expire_abandoned_runs
 
 router = APIRouter(prefix="/api/chat/threads", tags=["threads"])
 
@@ -115,6 +116,7 @@ def append_message(thread_id: UUID, body: CreateMessage, user: dict = Depends(re
         ).fetchone()
         if not thread:
             raise HTTPException(404, "Thread not found.")
+        expire_abandoned_runs(conn, thread_id)
         existing = conn.execute(
             """SELECT id, role, content, position, created_at FROM chat_messages
                WHERE thread_id = %s AND id = %s""",
@@ -124,6 +126,12 @@ def append_message(thread_id: UUID, body: CreateMessage, user: dict = Depends(re
             if existing["role"] != "user" or existing["content"] != body.content:
                 raise HTTPException(409, "Message ID is already in use.")
             return {"message": existing, "revision": thread["revision"]}
+        active = conn.execute(
+            "SELECT 1 FROM chat_runs WHERE thread_id = %s AND status IN ('queued', 'running')",
+            (thread_id,),
+        ).fetchone()
+        if active:
+            raise HTTPException(409, "A run is already active in this thread.")
         if thread["revision"] != body.revision:
             raise HTTPException(409, "Thread changed. Reload and try again.")
         message = conn.execute(

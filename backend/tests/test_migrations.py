@@ -38,7 +38,7 @@ class MigrationTests(unittest.TestCase):
             rows = self.conn.execute("SELECT name FROM schema_migrations ORDER BY name").fetchall()
             self.assertEqual(
                 [row["name"] for row in rows],
-                ["001_initial.sql", "002_llm_providers.sql", "003_chat_threads.sql"],
+                ["001_initial.sql", "002_llm_providers.sql", "003_chat_threads.sql", "004_run_results.sql"],
             )
             self.assertIsNotNone(self.conn.execute("SELECT to_regclass('chat_threads') AS name").fetchone()["name"])
 
@@ -83,6 +83,15 @@ class MigrationTests(unittest.TestCase):
                 "INSERT INTO chat_run_events (thread_id, run_id, sequence, event_type) VALUES (%s, %s, %s, %s)",
                 (thread_id, run_id, 0, "queued"),
             )
+            output_id = uuid4()
+            self.conn.execute(
+                "INSERT INTO chat_messages (id, thread_id, role, content, position) VALUES (%s, %s, %s, %s, %s)",
+                (output_id, thread_id, "assistant", "Hello", 1),
+            )
+            self.conn.execute(
+                "UPDATE chat_runs SET output_message_id = %s, status = 'completed' WHERE thread_id = %s AND id = %s",
+                (output_id, thread_id, run_id),
+            )
             self.conn.execute("DELETE FROM chat_threads WHERE id = %s", (thread_id,))
             self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM chat_messages").fetchone()["n"], 0)
             self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM chat_runs").fetchone()["n"], 0)
@@ -93,7 +102,7 @@ class MigrationTests(unittest.TestCase):
             apply_migrations(self.conn, self.migrations)
         with tempfile.TemporaryDirectory() as directory:
             copy = Path(directory)
-            for name in ("001_initial.sql", "002_llm_providers.sql", "003_chat_threads.sql"):
+            for name in ("001_initial.sql", "002_llm_providers.sql", "003_chat_threads.sql", "004_run_results.sql"):
                 shutil.copyfile(self.migrations / name, copy / name)
             with (copy / "001_initial.sql").open("a", encoding="utf-8") as file:
                 file.write("\n-- changed\n")

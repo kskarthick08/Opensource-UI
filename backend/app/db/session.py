@@ -29,7 +29,7 @@ def apply_migrations(conn, migrations: Path) -> None:
             applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
-    for name in ("001_initial.sql", "002_llm_providers.sql", "003_chat_threads.sql"):
+    for name in ("001_initial.sql", "002_llm_providers.sql", "003_chat_threads.sql", "004_run_results.sql"):
         content = (migrations / name).read_bytes()
         checksum = sha256(content.replace(b"\r\n", b"\n")).hexdigest()
         existing = conn.execute(
