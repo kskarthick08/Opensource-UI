@@ -125,14 +125,8 @@ def cancel_run(thread_id: UUID, run_id: UUID, user: dict = Depends(require_user)
     return {"run": current}
 
 
-@router.post("/{thread_id}/turns")
-def create_turn(
-    thread_id: UUID,
-    body: TurnRequest,
-    request: Request,
-    user: dict = Depends(require_user),
-):
-    enforce_rate_limit(f"chat-turn:{user['id']}", 20)
+def prepare_turn(thread_id: UUID, body: TurnRequest, user: dict):
+    """Create a run transactionally or return its existing idempotent result."""
     with pool.connection() as conn:
         thread = conn.execute(
             "SELECT revision FROM chat_threads WHERE id = %s AND user_id = %s FOR UPDATE",
@@ -152,7 +146,7 @@ def create_turn(
                     existing["provider"] != body.provider or existing["model"] != body.model or
                     not original or original["content"] != body.content):
                 raise HTTPException(409, "Run ID is already in use.")
-            return {"run": existing, "revision": thread["revision"]}
+            return {"run": existing, "revision": thread["revision"]}, None
 
         if thread["revision"] != body.revision:
             raise HTTPException(409, "Thread changed. Reload and try again.")
@@ -214,6 +208,20 @@ def create_turn(
             "UPDATE chat_threads SET revision = revision + 1, updated_at = now() WHERE id = %s",
             (thread_id,),
         )
+    return None, messages
+
+
+@router.post("/{thread_id}/turns")
+def create_turn(
+    thread_id: UUID,
+    body: TurnRequest,
+    request: Request,
+    user: dict = Depends(require_user),
+):
+    enforce_rate_limit(f"chat-turn:{user['id']}", 20)
+    existing, messages = prepare_turn(thread_id, body, user)
+    if existing is not None:
+        return existing
 
     try:
         def invoke_provider(graph_messages: list[dict[str, str]]) -> str:

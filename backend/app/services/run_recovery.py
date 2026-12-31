@@ -14,7 +14,7 @@ def expire_abandoned_runs(conn, thread_id) -> None:
     for row in rows:
         conn.execute(
             """INSERT INTO chat_run_events (thread_id, run_id, sequence, event_type)
-               VALUES (%s, %s, 1, 'expired')
-               ON CONFLICT (thread_id, run_id, sequence) DO NOTHING""",
-            (thread_id, row["id"]),
+               SELECT %s, %s, COALESCE(MAX(sequence) + 1, 0), 'expired'
+               FROM chat_run_events WHERE thread_id = %s AND run_id = %s""",
+            (thread_id, row["id"], thread_id, row["id"]),
         )

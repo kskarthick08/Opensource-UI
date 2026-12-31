@@ -83,6 +83,73 @@ class ProviderDatabaseTests(unittest.TestCase):
                 self.assertNotIn("secret", str(exc.exception.detail))
             self.assertEqual(runs.get_run(thread_id, failed.run_id, user)["run"]["status"], "failed")
 
+    def test_stream_storage_completion_and_cancellation(self):
+        from app.api.routes import runs, threads
+        from app.services import stream_store
+
+        user = {**self.user_a, "session_id": None}
+        other = {**self.user_b, "session_id": None}
+        with patch.object(threads, "enforce_rate_limit"), patch.object(runs, "enforce_rate_limit"):
+            thread_id = threads.create_thread(threads.CreateThread(), user)["id"]
+            first = runs.TurnRequest(
+                run_id=uuid4(), message_id=uuid4(), revision=0,
+                provider="vertex_dev", model="example", content="Hello",
+            )
+            existing, history = runs.prepare_turn(thread_id, first, user)
+            self.assertIsNone(existing)
+            self.assertEqual([message.content for message in history], ["Hello"])
+            self.assertFalse(stream_store.append_chunk(thread_id, first.run_id, other["id"], "bad"))
+            self.assertTrue(stream_store.append_chunk(thread_id, first.run_id, user["id"], "Hello"))
+            self.assertTrue(stream_store.append_chunk(thread_id, first.run_id, user["id"], " world"))
+            self.assertTrue(stream_store.complete_stream(thread_id, first.run_id, user["id"]))
+            self.assertFalse(stream_store.complete_stream(thread_id, first.run_id, user["id"]))
+            self.assertFalse(stream_store.append_chunk(thread_id, first.run_id, user["id"], "late"))
+            result = runs.get_run(thread_id, first.run_id, user)
+            self.assertEqual(result["run"]["status"], "completed")
+            self.assertEqual(
+                [event["event_type"] for event in result["events"]],
+                ["started", "token", "token", "completed"],
+            )
+            history = threads.list_messages(thread_id, after=-1, limit=100, user=user)
+            self.assertEqual(history["revision"], 2)
+            self.assertEqual(history["messages"][-1]["content"], "Hello world")
+
+            second = runs.TurnRequest(
+                run_id=uuid4(), message_id=uuid4(), revision=2,
+                provider="vertex_dev", model="example", content="Next",
+            )
+            runs.prepare_turn(thread_id, second, user)
+            with self.assertRaises(ValueError):
+                stream_store.append_chunk(thread_id, second.run_id, user["id"], "x" * 4097)
+            self.assertTrue(stream_store.append_chunk(thread_id, second.run_id, user["id"], "partial"))
+            self.assertEqual(runs.cancel_run(thread_id, second.run_id, user)["run"]["status"], "cancelled")
+            self.assertFalse(stream_store.append_chunk(thread_id, second.run_id, user["id"], "late"))
+            self.assertFalse(stream_store.complete_stream(thread_id, second.run_id, user["id"]))
+            self.assertFalse(stream_store.fail_stream(thread_id, second.run_id, user["id"]))
+            self.assertEqual(
+                [event["event_type"] for event in runs.get_run(thread_id, second.run_id, user)["events"]],
+                ["started", "token", "cancelled"],
+            )
+
+            third = runs.TurnRequest(
+                run_id=uuid4(), message_id=uuid4(), revision=3,
+                provider="vertex_dev", model="example", content="Expire",
+            )
+            runs.prepare_turn(thread_id, third, user)
+            self.assertTrue(stream_store.append_chunk(thread_id, third.run_id, user["id"], "partial"))
+            with pool.connection() as conn:
+                conn.execute(
+                    "UPDATE chat_runs SET updated_at = now() - interval '6 minutes' WHERE thread_id = %s AND id = %s",
+                    (thread_id, third.run_id),
+                )
+            expired = runs.get_run(thread_id, third.run_id, user)
+            self.assertEqual(expired["run"]["error_code"], "run_expired")
+            self.assertEqual(
+                [event["event_type"] for event in expired["events"]],
+                ["started", "token", "expired"],
+            )
+            self.assertFalse(stream_store.append_chunk(thread_id, third.run_id, user["id"], "late"))
+
     def test_cancelled_run_rejects_late_provider_response(self):
         from app.api.routes import runs, threads
 
