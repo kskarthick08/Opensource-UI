@@ -14,7 +14,7 @@ from app.services.chat_graph import generate_graph
 from app.services.run_recovery import expire_abandoned_runs
 from app.services.llm import VERTEX_MODEL, stream_vertex_async
 from app.services.stream_executor import execute_stream
-from app.services.stream_store import fail_stream
+from app.services.stream_store import append_chunk, complete_stream, fail_stream
 
 router = APIRouter(prefix="/api/chat/threads", tags=["chat runs"])
 
@@ -238,6 +238,73 @@ async def start_stream_turn(
         await asyncio.to_thread(fail_stream, thread_id, body.run_id, user["id"])
         raise HTTPException(503, "Streaming capacity is unavailable.")
     return {"run": {"id": body.run_id, "status": "running"}, "revision": body.revision + 1}
+
+
+@router.post("/{thread_id}/turns/agent")
+def create_agent_turn(
+    thread_id: UUID,
+    body: TurnRequest,
+    user: dict = Depends(require_user),
+):
+    """Run the read-only agent for the explicitly enabled development user."""
+    if body.provider != "vertex_dev" or body.model != VERTEX_MODEL or not vertex_allowed(user):
+        raise HTTPException(403, "Vertex development access is not available.")
+    enforce_rate_limit(f"chat-turn:{user['id']}", 20)
+    existing, messages = prepare_turn(thread_id, body, user)
+    if existing is not None:
+        return existing
+
+    model = None
+    try:
+        import google.auth
+        from langchain_core.messages import AIMessage, HumanMessage
+
+        from app.services.react_graph import run_agent
+        from app.services.vertex_agent import VertexAgentModel
+
+        credentials, _ = google.auth.default(
+            scopes=["https://www.googleapis.com/auth/cloud-platform"]
+        )
+        model = VertexAgentModel(credentials)
+        history = [
+            HumanMessage(content=message.content) if message.role == "user"
+            else AIMessage(content=message.content)
+            for message in messages
+        ]
+        result = run_agent(history, model)
+        final = result["messages"][-1]
+        if not isinstance(final, AIMessage) or not isinstance(final.content, str):
+            raise ValueError("Invalid agent response")
+        text = final.content
+        if not text.strip() or len(text) > 12000:
+            raise ValueError("Invalid agent response")
+        for offset in range(0, len(text), 4096):
+            if not append_chunk(thread_id, body.run_id, user["id"], text[offset:offset + 4096]):
+                return JSONResponse(
+                    status_code=409,
+                    content={"error": {"code": "run_inactive", "message": "Run is no longer active."}},
+                )
+        if not complete_stream(thread_id, body.run_id, user["id"]):
+            return JSONResponse(
+                status_code=409,
+                content={"error": {"code": "run_inactive", "message": "Run is no longer active."}},
+            )
+    except Exception:
+        fail_stream(thread_id, body.run_id, user["id"])
+        raise HTTPException(502, "Agent request failed. Check Vertex configuration.") from None
+    finally:
+        if model is not None:
+            model.close()
+
+    with pool.connection() as conn:
+        thread = conn.execute(
+            "SELECT revision FROM chat_threads WHERE id = %s AND user_id = %s",
+            (thread_id, user["id"]),
+        ).fetchone()
+        run = _run(conn, thread_id, body.run_id)
+    if not thread or not run:
+        raise HTTPException(404, "Run not found.")
+    return {"run": run, "revision": thread["revision"]}
 
 
 @router.post("/{thread_id}/turns")

@@ -35,7 +35,11 @@ class PersistedChatHttpTests(ProviderHttpFixture, unittest.TestCase):
             "DEV_ADMIN_PASSWORD": "test-password-admin",
         })
         bootstrap = (
-            "import asyncio, uvicorn; from app.api.routes import runs; "
+            "import asyncio, uvicorn, google.auth; from app.api.routes import runs; "
+            "from app.services import vertex_agent; from langchain_core.messages import AIMessage, ToolMessage; "
+            "google.auth.default = lambda **kwargs: (object(), None); "
+            "exec(\"class FakeAgentModel:\\n    def __init__(self, credentials): pass\\n    def bind_tools(self, tools): return self\\n    def invoke(self, messages):\\n        if any(isinstance(message, ToolMessage) for message in messages): return AIMessage(content='Tool answer')\\n        return AIMessage(content='', tool_calls=[{'name': 'current_utc_time', 'args': {}, 'id': 'call-1', 'type': 'tool_call'}])\\n    def close(self): pass\", globals()); "
+            "vertex_agent.VertexAgentModel = FakeAgentModel; "
             "runs.generate_response = lambda body, request, user: {'text': 'Mock reply'}; "
             "exec(\"async def fake_stream(messages):\\n    yield 'Streamed '\\n    if messages[-1]['content'] == 'Block':\\n        await asyncio.sleep(30)\\n    yield 'reply'\", globals()); "
             "runs.stream_vertex_async = fake_stream; "
@@ -191,6 +195,22 @@ class PersistedChatHttpTests(ProviderHttpFixture, unittest.TestCase):
         status, body = self.call(path + "/messages", token=user)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["messages"][-1]["content"], "Block")
+
+        agent_turn = {
+            "run_id": str(uuid4()), "message_id": str(uuid4()), "revision": 5,
+            "provider": "vertex_dev", "model": "gemini-3.5-flash", "content": "What time is it?",
+        }
+        self.assertEqual(self.call(path + "/turns/agent", "POST", agent_turn)[0], 401)
+        self.assertEqual(self.call(path + "/turns/agent", "POST", agent_turn, admin)[0], 403)
+        status, body = self.call(path + "/turns/agent", "POST", agent_turn, user)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["run"]["status"], "completed")
+        status, body = self.call(path + "/messages", token=user)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["messages"][-1]["content"], "Tool answer")
+        status, body = self.call(path + "/turns/agent", "POST", agent_turn, user)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["run"]["status"], "completed")
 
         self.assertEqual(self.call(path, "DELETE", token=new_session)[0], 204)
         self.assertEqual(self.call(events_path, token=new_session)[0], 404)

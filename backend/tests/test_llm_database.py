@@ -84,6 +84,45 @@ class ProviderDatabaseTests(unittest.TestCase):
                 self.assertNotIn("secret", str(exc.exception.detail))
             self.assertEqual(runs.get_run(thread_id, failed.run_id, user)["run"]["status"], "failed")
 
+    def test_agent_turn_authorization_and_idempotency(self):
+        from langchain_core.messages import AIMessage
+        from app.api.routes import runs, threads
+
+        user = {**self.user_a, "session_id": None}
+        other = {**self.user_b, "session_id": None}
+        with patch.object(threads, "enforce_rate_limit"), patch.object(runs, "enforce_rate_limit"):
+            thread_id = threads.create_thread(threads.CreateThread(), user)["id"]
+            body = runs.TurnRequest(
+                run_id=uuid4(), message_id=uuid4(), revision=0,
+                provider="vertex_dev", model=runs.VERTEX_MODEL, content="What time is it?",
+            )
+            with patch.object(runs, "vertex_allowed", return_value=False), \
+                 patch("google.auth.default") as adc:
+                with self.assertRaises(HTTPException) as error:
+                    runs.create_agent_turn(thread_id, body, other)
+                self.assertEqual(error.exception.status_code, 403)
+                adc.assert_not_called()
+
+            with patch.object(runs, "vertex_allowed", return_value=True), \
+                 patch("google.auth.default", return_value=(object(), None)), \
+                 patch("app.services.vertex_agent.VertexAgentModel") as model, \
+                 patch("app.services.react_graph.run_agent", return_value={"messages": [AIMessage(content="Mock answer")]}) as agent:
+                with self.assertRaises(HTTPException) as error:
+                    runs.create_agent_turn(thread_id, body, other)
+                self.assertEqual(error.exception.status_code, 404)
+                result = runs.create_agent_turn(thread_id, body, user)
+                self.assertEqual(result["run"]["status"], "completed")
+                self.assertEqual(result["revision"], 2)
+                retry = runs.create_agent_turn(thread_id, body, user)
+                self.assertEqual(retry["run"]["status"], "completed")
+                agent.assert_called_once()
+                model.return_value.close.assert_called_once()
+                history = threads.list_messages(thread_id, after=-1, limit=100, user=user)
+                self.assertEqual(
+                    [(m["role"], m["content"]) for m in history["messages"]],
+                    [("user", "What time is it?"), ("assistant", "Mock answer")],
+                )
+
     def test_stream_storage_completion_and_cancellation(self):
         from app.api.routes import runs, threads
         from app.services import stream_store
