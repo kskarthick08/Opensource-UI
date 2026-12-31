@@ -2,6 +2,7 @@ import template from './tools.html?raw'
 import { API_PATHS } from '../../config/api'
 import { UI } from '../../config/constants'
 import { request } from '../../services/api'
+import { USE_MOCK_DATA } from '../../mocks/mockService'
 import './tools.css'
 
 interface DocumentItem { id: string; title: string }
@@ -21,6 +22,14 @@ export function mountChatTools(container: HTMLElement, authenticated: boolean, s
   }
   const documents = get<HTMLDetailsElement>('[data-documents]')
   const memory = get<HTMLDetailsElement>('[data-memory]')
+  if (USE_MOCK_DATA) {
+    const documentNotice = documents.querySelector('p')
+    const memoryNotice = memory.querySelector('p')
+    const extractionNotice = memory.querySelector<HTMLElement>('[data-extraction-warning]')
+    if (documentNotice) documentNotice.textContent = 'Preview documents stay in this browser session and reset on reload. They are not indexed or sent to a provider.'
+    if (memoryNotice) memoryNotice.textContent = 'Preview memories stay in this browser session and reset on reload. They are not sent to a provider.'
+    if (extractionNotice) extractionNotice.textContent = 'Automatic extraction is simulated and does not extract preferences.'
+  }
   const documentForm = get<HTMLFormElement>('[data-document-form]')
   const documentFile = documentForm.elements.namedItem('file') as HTMLInputElement
   const memoryForm = get<HTMLFormElement>('[data-memory-form]')

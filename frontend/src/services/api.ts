@@ -1,4 +1,5 @@
 import { API_PATHS, apiUrl } from '../config/api'
+import { mockRequest, USE_MOCK_DATA } from '../mocks/mockService'
 
 export interface User {
   id: string
@@ -58,6 +59,7 @@ export class ApiError extends Error {
 }
 
 async function send(path: string, options: RequestInit = {}): Promise<Response> {
+  if (USE_MOCK_DATA) return mockRequest(path, options)
   const headers = new Headers(options.headers)
   if (options.body) headers.set('Content-Type', 'application/json')
   if (accessToken && path !== API_PATHS.auth.login && path !== API_PATHS.auth.refresh) {

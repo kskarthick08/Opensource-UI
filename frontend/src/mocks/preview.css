@@ -1,0 +1,45 @@
+.mock-preview-login {
+  margin: 0 0 1.25rem;
+  padding: 1rem;
+  border: 1px solid #b7d8eb;
+  border-radius: 8px;
+  background: #eff8fd;
+  color: #173c5c;
+}
+.mock-preview-login p {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.mock-preview-login button {
+  padding: 0.6rem 0.9rem;
+  border: 1px solid #075a9b;
+  border-radius: 6px;
+  background: #fff;
+  color: #075a9b;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mock-preview-login button:focus-visible {
+  outline: 3px solid #36a9e1;
+  outline-offset: 2px;
+}
+.mock-preview-login button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.mock-preview-badge {
+  position: fixed;
+  z-index: 1000;
+  right: 12px;
+  bottom: 12px;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid #a2cce2;
+  border-radius: 6px;
+  background: #eff8fd;
+  color: #173c5c;
+  font: 600 12px/1.3 system-ui, sans-serif;
+  box-shadow: 0 2px 8px #00324a26;
+  pointer-events: none;
+}

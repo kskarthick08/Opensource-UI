@@ -2,6 +2,7 @@ import template from './login.html?raw'
 import logo from '../../assets/ntt-data-logo.png'
 import './login.css'
 import { auth, type LoginResult, type User } from '../../services/api'
+import { USE_MOCK_DATA } from '../../mocks/mockService'
 
 type Mode = 'login' | 'register' | 'forgot' | 'mfa' | 'reset'
 type Field = 'name' | 'email' | 'password' | 'confirm'
@@ -36,6 +37,29 @@ export function renderLogin(root: HTMLElement, onAuthenticated: (user: User) => 
 
   get<HTMLImageElement>('.login-logo').src = logo
   get<HTMLElement>('[data-year]').textContent = String(new Date().getFullYear())
+
+  if (USE_MOCK_DATA) {
+    const preview = document.createElement('div')
+    preview.className = 'mock-preview-login'
+    const note = document.createElement('p')
+    note.textContent = 'Local preview only. Do not enter real credentials. Changes reset when you reload.'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = 'Open preview workspace'
+    button.addEventListener('click', async () => {
+      button.disabled = true
+      try {
+        const result = await auth.login('preview@example.com', 'preview')
+        if (result.status === 'authenticated') onAuthenticated(result.user)
+      } catch {
+        button.disabled = false
+        formError.textContent = 'Unable to open the preview. Reload and try again.'
+        formError.hidden = false
+      }
+    })
+    preview.append(note, button)
+    form.before(preview)
+  }
 
   function setVisibility(button: HTMLButtonElement, field: 'password' | 'confirm', visible: boolean): void {
     inputs[field].type = visible ? 'text' : 'password'

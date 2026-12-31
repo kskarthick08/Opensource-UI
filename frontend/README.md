@@ -13,9 +13,25 @@ npm --prefix frontend run dev
 
 Open the URL printed by Vite.
 
+## Local mock preview
+
+Mock mode is enabled by default in development and disabled by default in production builds. On the login screen select **Open preview workspace**; no backend or credentials are required. Do not enter real credentials in preview mode. The profile, conversations, documents, memories, responses, and model choices are fictional. Changes are kept in memory and reset when the page reloads. Account management is not available, document indexing and automatic memory extraction are simulated, and image contents are not analyzed.
+
+Try `?mockScenario=empty` for empty chat history or `?mockScenario=error` for simulated model and history errors. Requests and streamed responses have short simulated delays.
+
+Sample records are in `src/mocks/mockData.ts`; the in-memory adapter and `USE_MOCK_DATA` flag are in `src/mocks/mockService.ts`. `src/services/api.ts` routes requests to the mock adapter or the existing backend interface.
+
+To use the real backend instead, create `frontend/.env.local` with:
+
+```dotenv
+VITE_USE_MOCK_DATA=false
+```
+
+Restart Vite after changing the file. For a production build, set the variable at build time and rebuild. Never deploy a real application with mock mode enabled: preview sign-in is not authentication.
+
 ## Authentication
 
-The workspace requires a successful login or restored session. The new authentication backend and local Docker setup are documented in `../backend/README.md`. They are development drafts and have not been validated end to end.
+With mock mode disabled, the workspace requires a successful login or restored session. The new authentication backend and local Docker setup are documented in `../backend/README.md`. They are development drafts and have not been validated end to end.
 
 ## API configuration
 
@@ -25,7 +41,7 @@ The workspace requires a successful login or restored session. The new authentic
 - `vite.config.ts` proxies development requests under `/api` to the backend. The default target is `http://localhost:8000`; override it with `DEV_API_PROXY_TARGET` in `frontend/.env.local`. It must be an HTTP(S) origin without a path or credentials.
 - For production, configure the web server to route `/api` to the backend using the same origin.
 
-Sign-in and account recovery require the authentication backend. The new backend does not implement the chat, model, document, or memory APIs; those features remain unavailable without a compatible service. No backend credentials or API keys should be placed in frontend configuration.
+With mock mode disabled, sign-in and account recovery require the authentication backend. The new backend does not implement the chat, model, document, or memory APIs; those features remain unavailable without a compatible service. No backend credentials or API keys should be placed in frontend configuration.
 
 ## Models and attachments
 
@@ -42,8 +58,12 @@ The composer offers image selection only when the authenticated backend model su
 - `src/assets/` — reference visual assets.
 - `src/main.ts` — application entry point and page navigation.
 
-Run a TypeScript check and production build with:
+To preview a production build with mock data on Windows Command Prompt:
 
-```sh
+```cmd
+set VITE_USE_MOCK_DATA=true
 npm --prefix frontend run build
+npm --prefix frontend run preview
 ```
+
+Open the URL printed by Vite. The preview server serves the built assets; rebuild after making changes. Clear the environment variable (`set VITE_USE_MOCK_DATA=`) and rebuild before deploying a real application.

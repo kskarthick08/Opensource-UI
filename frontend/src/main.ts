@@ -1,4 +1,6 @@
 import './styles.css'
+import './mocks/preview.css'
+import { USE_MOCK_DATA } from './mocks/mockService'
 import { renderLogin } from './pages/login/login'
 import { renderLanding } from './pages/landing/landing'
 import { auth, type User } from './services/api'
@@ -6,6 +8,13 @@ import { TEXT } from './config/constants'
 
 const root = document.querySelector<HTMLElement>('#root')
 if (!root) throw new Error('Application root not found')
+
+if (USE_MOCK_DATA) {
+  const badge = document.createElement('div')
+  badge.className = 'mock-preview-badge'
+  badge.textContent = 'Local preview · simulated data'
+  document.body.append(badge)
+}
 
 let cleanup: (() => void) | undefined
 

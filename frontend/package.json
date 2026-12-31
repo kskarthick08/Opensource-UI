@@ -15,5 +15,8 @@
   },
   "dependencies": {
     "material-symbols": "^0.51.0"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
   }
 }

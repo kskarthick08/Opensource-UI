@@ -3,10 +3,15 @@ import { mountSidebar } from '../../features/sidebar/sidebar'
 import { UI, TEXT } from '../../config/constants'
 import { auth, chat, type Model, type Thread, type ThreadSummary, type User } from '../../services/api'
 import { mountChatTools } from '../../features/chat-tools/tools'
+import { USE_MOCK_DATA } from '../../mocks/mockService'
 import './landing.css'
 
 export function renderLanding(root: HTMLElement, user: User, onLogout: () => void): () => void {
   root.innerHTML = template
+  if (USE_MOCK_DATA) {
+    const hint = root.querySelector<HTMLElement>('.chat-hint')
+    if (hint) hint.textContent = 'Local preview: responses are simulated, and chats and attachments are not sent to a server. Changes reset on reload.'
+  }
   const controller = new AbortController()
   const signal = controller.signal
   let timer = 0
