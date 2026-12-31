@@ -1,69 +1,37 @@
-# Frontend
+# NTT DATA AI frontend
 
-Vite and TypeScript frontend for the login, welcome, sidebar and chat workspace.
+React and TypeScript UI preview for the NTT DATA login, welcome screen, and chat workspace.
 
 ## Run locally
 
 From the repository root:
 
-```sh
+```cmd
 npm --prefix frontend install
-npm --prefix frontend run dev
+npm --prefix frontend run dev -- --port 3000 --strictPort
 ```
 
-Open the URL printed by Vite.
+Open http://localhost:3000/ and select **Open preview workspace**. The login form is a simulation and does not authenticate; do not enter real credentials.
 
-## Local mock preview
+## Preview the production build
 
-Mock mode is enabled by default in development and disabled by default in production builds. On the login screen select **Open preview workspace**; no backend or credentials are required. Do not enter real credentials in preview mode. The profile, conversations, documents, memories, responses, and model choices are fictional. Changes are kept in memory and reset when the page reloads. Account management is not available, document indexing and automatic memory extraction are simulated, and image contents are not analyzed.
-
-Try `?mockScenario=empty` for empty chat history or `?mockScenario=error` for simulated model and history errors. Requests and streamed responses have short simulated delays.
-
-Sample records are in `src/mocks/mockData.ts`; the in-memory adapter and `USE_MOCK_DATA` flag are in `src/mocks/mockService.ts`. `src/services/api.ts` routes requests to the mock adapter or the existing backend interface.
-
-To use the real backend instead, create `frontend/.env.local` with:
-
-```dotenv
-VITE_USE_MOCK_DATA=false
-```
-
-Restart Vite after changing the file. For a production build, set the variable at build time and rebuild. Never deploy a real application with mock mode enabled: preview sign-in is not authentication.
-
-## Authentication
-
-With mock mode disabled, the workspace requires a successful login or restored session. The new authentication backend and local Docker setup are documented in `../backend/README.md`. They are development drafts and have not been validated end to end.
-
-## API configuration
-
-- `src/config/api.ts` contains the same-origin API base path, endpoint paths, dynamic path builders and default development backend origin.
-- `src/config/constants.ts` contains shared functional limits and UI timing.
-- `src/services/api.ts` sends requests using the configured paths and passes the required parameters to the backend.
-- `vite.config.ts` proxies development requests under `/api` to the backend. The default target is `http://localhost:8000`; override it with `DEV_API_PROXY_TARGET` in `frontend/.env.local`. It must be an HTTP(S) origin without a path or credentials.
-- For production, configure the web server to route `/api` to the backend using the same origin.
-
-With mock mode disabled, sign-in and account recovery require the authentication backend. The new backend does not implement the chat, model, document, or memory APIs; those features remain unavailable without a compatible service. No backend credentials or API keys should be placed in frontend configuration.
-
-## Models and attachments
-
-The model selector uses the server's configured model. When the server returns multiple allowed OpenAI models, users can select one for subsequent turns. Gemini and Vertex models remain server-configured.
-
-The composer offers image selection only when the authenticated backend model supports streaming image input. The document option opens the existing document-indexing form; it can populate the form from a `.txt` file, and sends the text only after **Index document** is selected. PDF, DOCX, and arbitrary file attachments are not currently supported.
-
-## Structure
-
-- `src/pages/login/` — login markup, TypeScript and styles.
-- `src/pages/landing/` — welcome and chat workspace.
-- `src/features/sidebar/` — sidebar markup, styles, navigation, theme and shortcuts.
-- `src/features/chat-tools/` — document and memory controls.
-- `src/assets/` — reference visual assets.
-- `src/main.ts` — application entry point and page navigation.
-
-To preview a production build with mock data on Windows Command Prompt:
+From the repository root:
 
 ```cmd
-set VITE_USE_MOCK_DATA=true
 npm --prefix frontend run build
-npm --prefix frontend run preview
+npm --prefix frontend run preview -- --port 3000 --strictPort
 ```
 
-Open the URL printed by Vite. The preview server serves the built assets; rebuild after making changes. Clear the environment variable (`set VITE_USE_MOCK_DATA=`) and rebuild before deploying a real application.
+Open http://localhost:3000/. Stop any development server using port 3000 before starting the preview. Rebuild after changing the source.
+
+## Preview behavior
+
+This React UI uses fictional, in-memory conversations and simulated responses in both development and production builds. The profile, model selector, feedback, microphone, and attachment controls are mock interactions. No file or audio is sent to a server, and model selection does not connect to Gemini or another provider. Conversations and the default model reset on reload. The theme preference is stored locally when browser storage is available.
+
+After entering the workspace, the welcome banner fades into the chat after three seconds; select the banner to continue sooner. Use **New chat** for a fresh conversation and **Ctrl+K** or **Cmd+K** to search titles and messages. The sidebar collapses to a compact rail. Open the profile menu, then **Settings**, for theme choices and workspace settings. The profile menu also provides Profile, Keyboard shortcuts, and Log out. Account and password changes are unavailable in this mock preview.
+
+The Scheduled, Videos, and Images entries are navigation previews only. They do not schedule tasks or generate media. The sidebar is inspired by the publicly accessible Gemini interface; signed-in Gemini features were not inspected.
+
+Sample conversations are defined in `src/mocks/mockChats.ts`. The preview state and simulated streaming are implemented in `src/hooks/useMockChats.ts`. Connecting a real backend requires implementing and integrating an API-backed state layer and real authentication; the previous vanilla TypeScript files are retained for reference but are not the active React entry point.
+
+This is a UI preview, not a production-ready authentication or AI application.
