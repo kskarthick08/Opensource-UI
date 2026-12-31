@@ -1,0 +1,12 @@
+.chat-tools { margin:12px 0; color:var(--text); font-size:13px; line-height:1.5; }
+.chat-tools details { margin:8px 0; padding:8px 12px; border:1px solid var(--border); border-radius:8px; background:var(--surface); }
+.chat-tools summary { cursor:pointer; font-weight:650; }
+.chat-tools p { color:var(--muted); }
+.chat-tools p[role="alert"] { color:#b92e3a; }
+.chat-tools form { display:grid; gap:8px; margin:12px 0; }
+.chat-tools label { display:grid; gap:4px; }
+.chat-tools input,.chat-tools textarea { width:100%; padding:8px; border:1px solid var(--border); border-radius:6px; color:var(--text); background:var(--surface); font:inherit; }
+.chat-tools textarea { min-height:70px; resize:vertical; }
+.chat-tools button { width:fit-content; padding:6px 10px; border:1px solid var(--border); border-radius:6px; color:var(--heading); background:var(--page); }
+.chat-tools button:disabled { opacity:.6; cursor:wait; }
+.chat-tools li { overflow-wrap:anywhere; margin:6px 0; }

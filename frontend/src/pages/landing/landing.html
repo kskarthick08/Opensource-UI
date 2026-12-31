@@ -1,0 +1,53 @@
+<div class="workspace-layout">
+  <div class="sidebar-host" data-sidebar></div>
+  <main class="welcome-page">
+    <header class="workspace-header">
+      <div class="model-picker">
+        <label for="chat-model">Model</label>
+        <select id="chat-model" disabled aria-describedby="model-selection-help">
+          <option>Loading model…</option>
+        </select>
+        <span id="model-selection-help" class="sr-only">Models are provided by the server. Selection is available when multiple models are allowed.</span>
+      </div>
+      <p class="model-status" data-model-status role="status"></p>
+    </header>
+    <section class="welcome-stage" aria-labelledby="welcome-heading">
+      <div class="welcome-card">
+        <div class="eyebrow"><span></span> YOUR WORKSPACE</div>
+        <h1 id="welcome-heading">Welcome, <span data-name></span><span class="heading-dot">.</span></h1>
+        <p class="welcome-intro">Your ideas start here. Let’s explore what’s possible together.</p>
+        <button class="welcome-continue" type="button">Click anywhere here to continue, or wait a moment.</button>
+      </div>
+    </section>
+    <section class="chat-page" aria-labelledby="chat-heading" hidden>
+      <div class="chat-page-content">
+        <div class="chat-intro"><h1 id="chat-heading">How can I help you today<span class="heading-dot">?</span></h1></div>
+        <div class="conversation" aria-label="Conversation" aria-live="polite" hidden></div>
+        <div class="composer-area">
+          <p class="chat-error" role="alert" hidden></p>
+          <button type="button" data-action="reload" hidden>Reload chat</button>
+          <button type="button" data-action="stop" hidden>Stop receiving response</button>
+          <div class="composer-shell">
+            <div class="attachment-menu" id="attachment-menu" hidden>
+              <button type="button" data-action="attach-image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8" cy="9" r="1.5"></circle><path d="m4 18 5-5 3 3 3-4 5 6"></path></svg><span>Upload image</span></button>
+              <button type="button" data-action="documents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v5h4M9 12h6M9 16h6"></path></svg><span>Manage documents</span></button>
+            </div>
+            <div class="attachment-preview" hidden>
+              <span data-image-status role="status"></span>
+              <button type="button" data-action="remove-image" aria-label="Remove image">×</button>
+            </div>
+            <form class="chat-composer">
+              <button class="attachment-toggle" type="button" aria-label="Add attachment" aria-expanded="false" aria-controls="attachment-menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M12 4v16M4 12h16"></path></svg></button>
+              <label class="sr-only" for="chat-message">Your message</label>
+              <textarea id="chat-message" rows="1" placeholder="Ask anything..."></textarea>
+              <button class="send-button" type="submit" aria-label="Send message" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+            </form>
+            <input class="sr-only" type="file" data-image accept="image/jpeg,image/png,image/webp" tabindex="-1" aria-label="Choose image" disabled>
+          </div>
+          <p class="chat-hint">Responses may be inaccurate. Chats are saved to your account and sent to the configured AI provider. Images are sent only for this turn.</p>
+          <div data-chat-tools></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
