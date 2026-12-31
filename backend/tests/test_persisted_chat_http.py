@@ -8,7 +8,7 @@ import sys
 import time
 import unittest
 from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from test_llm_http import ProviderHttpFixture
@@ -114,6 +114,25 @@ class PersistedChatHttpTests(ProviderHttpFixture, unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["events"], [])
         self.assertEqual(self.call(events_path + "?limit=0", token=new_session)[0], 422)
+
+        stream_path = events_path + "/stream"
+        self.assertEqual(self.call(stream_path)[0], 401)
+        self.assertEqual(self.call(stream_path, token=admin)[0], 404)
+        status, raw = self.call(stream_path, token=new_session)
+        self.assertEqual(status, 200)
+        self.assertIn(b"id: 0\n", raw)
+        self.assertIn(b"id: 1\n", raw)
+        self.assertLess(raw.index(b"id: 0\n"), raw.index(b"id: 1\n"))
+        request = Request(
+            self.base + stream_path,
+            headers={"Authorization": f"Bearer {new_session}", "Last-Event-ID": "0"},
+        )
+        with urlopen(request, timeout=10) as response:
+            resumed = response.read()
+            self.assertTrue(response.headers["Content-Type"].startswith("text/event-stream"))
+        self.assertNotIn(b"id: 0\n", resumed)
+        self.assertIn(b"id: 1\n", resumed)
+
         self.assertEqual(self.call(path, "DELETE", token=new_session)[0], 204)
         self.assertEqual(self.call(events_path, token=new_session)[0], 404)
         self.assertEqual(self.call(path, token=user)[0], 404)
