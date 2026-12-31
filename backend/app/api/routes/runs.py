@@ -95,6 +95,36 @@ def list_run_events(
     }
 
 
+@router.post("/{thread_id}/runs/{run_id}/cancel")
+def cancel_run(thread_id: UUID, run_id: UUID, user: dict = Depends(require_user)):
+    """Cancel an owned run without claiming to interrupt a synchronous provider call."""
+    enforce_rate_limit(f"chat-cancel:{user['id']}", 60)
+    with pool.connection() as conn:
+        thread = conn.execute(
+            "SELECT id FROM chat_threads WHERE id = %s AND user_id = %s FOR UPDATE",
+            (thread_id, user["id"]),
+        ).fetchone()
+        if not thread:
+            raise HTTPException(404, "Run not found.")
+        run = conn.execute(
+            """UPDATE chat_runs SET status = 'cancelled', updated_at = now()
+               WHERE thread_id = %s AND id = %s AND status IN ('queued', 'running')
+               RETURNING id""",
+            (thread_id, run_id),
+        ).fetchone()
+        if run:
+            conn.execute(
+                """INSERT INTO chat_run_events (thread_id, run_id, sequence, event_type)
+                   SELECT %s, %s, COALESCE(MAX(sequence) + 1, 0), 'cancelled'
+                   FROM chat_run_events WHERE thread_id = %s AND run_id = %s""",
+                (thread_id, run_id, thread_id, run_id),
+            )
+        current = _run(conn, thread_id, run_id)
+        if not current:
+            raise HTTPException(404, "Run not found.")
+    return {"run": current}
+
+
 @router.post("/{thread_id}/turns")
 def create_turn(
     thread_id: UUID,

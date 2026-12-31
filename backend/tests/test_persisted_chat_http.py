@@ -93,6 +93,12 @@ class PersistedChatHttpTests(ProviderHttpFixture, unittest.TestCase):
             [("user", "Hello"), ("assistant", "Mock reply")],
         )
         run_path = path + "/runs/" + turn["run_id"]
+        self.assertEqual(self.call(run_path + "/cancel", "POST")[0], 401)
+        self.assertEqual(self.call(run_path + "/cancel", "POST", token=admin)[0], 404)
+        self.assertEqual(self.call(run_path + "/cancel", "POST", token=user, origin=False)[0], 403)
+        status, body = self.call(run_path + "/cancel", "POST", token=user)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["run"]["status"], "completed")
         status, body = self.call(run_path, token=new_session)
         self.assertEqual(status, 200)
         self.assertEqual([event["event_type"] for event in json.loads(body)["events"]], ["started", "completed"])

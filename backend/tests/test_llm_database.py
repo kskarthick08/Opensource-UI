@@ -83,6 +83,39 @@ class ProviderDatabaseTests(unittest.TestCase):
                 self.assertNotIn("secret", str(exc.exception.detail))
             self.assertEqual(runs.get_run(thread_id, failed.run_id, user)["run"]["status"], "failed")
 
+    def test_cancelled_run_rejects_late_provider_response(self):
+        from app.api.routes import runs, threads
+
+        user = {**self.user_a, "session_id": None}
+        other = {**self.user_b, "session_id": None}
+        with patch.object(threads, "enforce_rate_limit"), patch.object(runs, "enforce_rate_limit"):
+            thread_id = threads.create_thread(threads.CreateThread(), user)["id"]
+            body = runs.TurnRequest(
+                run_id=uuid4(),
+                message_id=uuid4(),
+                revision=0,
+                provider="openai",
+                model="example",
+                content="Hello",
+            )
+
+            def cancel_during_generation(*_args):
+                with self.assertRaises(HTTPException) as error:
+                    runs.cancel_run(thread_id, body.run_id, other)
+                self.assertEqual(error.exception.status_code, 404)
+                self.assertEqual(runs.cancel_run(thread_id, body.run_id, user)["run"]["status"], "cancelled")
+                self.assertEqual(runs.cancel_run(thread_id, body.run_id, user)["run"]["status"], "cancelled")
+                return {"text": "Late response"}
+
+            with patch.object(runs, "generate_response", side_effect=cancel_during_generation):
+                response = runs.create_turn(thread_id, body, None, user)
+            self.assertEqual(response.status_code, 409)
+            result = runs.get_run(thread_id, body.run_id, user)
+            self.assertEqual(result["run"]["status"], "cancelled")
+            self.assertEqual([event["event_type"] for event in result["events"]], ["started", "cancelled"])
+            history = threads.list_messages(thread_id, after=-1, limit=100, user=user)
+            self.assertEqual([message["role"] for message in history["messages"]], ["user"])
+
     def test_expired_run_rejects_late_provider_response(self):
         from app.api.routes import runs, threads
 
