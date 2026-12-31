@@ -61,6 +61,63 @@ class VertexTests(unittest.TestCase):
             generate.return_value = "hello"
             self.assertEqual(routes.generate_response(request, None, user), {"text": "hello"})
 
+    def test_vertex_stream_yields_chunks_and_closes_client(self):
+        credentials = object()
+        client = MagicMock()
+        client.models.generate_content_stream.return_value = iter([
+            SimpleNamespace(text="Hello"),
+            SimpleNamespace(text=None),
+            SimpleNamespace(text=" world"),
+        ])
+        messages = [{"role": "user", "content": "Hello"}]
+        with patch("google.auth.default", return_value=(credentials, None)), \
+             patch("google.genai.Client", return_value=client) as factory:
+            self.assertEqual(list(llm.stream_vertex(messages)), ["Hello", " world"])
+        self.assertEqual(factory.call_args.kwargs["project"], "nttdataips")
+        self.assertEqual(factory.call_args.kwargs["location"], "global")
+        self.assertIs(factory.call_args.kwargs["credentials"], credentials)
+        self.assertEqual(client.models.generate_content_stream.call_args.kwargs["model"], llm.VERTEX_MODEL)
+        client.close.assert_called_once()
+
+    def test_vertex_stream_closes_on_cancellation_and_failure(self):
+        client = MagicMock()
+        messages = [{"role": "user", "content": "Hello"}]
+        with patch("google.auth.default", return_value=(object(), None)), \
+             patch("google.genai.Client", return_value=client):
+            client.models.generate_content_stream.return_value = iter([
+                SimpleNamespace(text="first"),
+                SimpleNamespace(text="second"),
+            ])
+            stream = llm.stream_vertex(messages)
+            self.assertEqual(next(stream), "first")
+            stream.close()
+            client.close.assert_called_once()
+            client.reset_mock()
+
+            client.models.generate_content_stream.return_value = iter([SimpleNamespace(text="x" * 12001)])
+            with self.assertRaises(llm.ProviderError):
+                list(llm.stream_vertex(messages))
+            client.close.assert_called_once()
+            client.reset_mock()
+
+            client.models.generate_content_stream.return_value = iter([SimpleNamespace(text="   ")])
+            with self.assertRaises(llm.ProviderError):
+                list(llm.stream_vertex(messages))
+            client.close.assert_called_once()
+
+    def test_vertex_stream_closes_upstream_iterator_on_cancellation(self):
+        client = MagicMock()
+        chunks = MagicMock()
+        chunks.__iter__.return_value = iter([SimpleNamespace(text="first"), SimpleNamespace(text="second")])
+        client.models.generate_content_stream.return_value = chunks
+        with patch("google.auth.default", return_value=(object(), None)), \
+             patch("google.genai.Client", return_value=client):
+            stream = llm.stream_vertex([{"role": "user", "content": "Hello"}])
+            self.assertEqual(next(stream), "first")
+            stream.close()
+        chunks.close.assert_called_once()
+        client.close.assert_called_once()
+
     def test_sdk_receives_fixed_project_region_model_and_adc(self):
         credentials = object()
         client = MagicMock()
